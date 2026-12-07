@@ -37,7 +37,7 @@ export default async function Footer() {
       <div className="mx-auto flex max-w-[1200px] flex-col gap-12 px-6 pb-10 pt-16">
         <div className="flex flex-wrap justify-between gap-10">
           <Link href="/" aria-label="iCatch home" className="self-start">
-            <Image src="/iCatch.png" alt="iCatch" width={140} height={40} className="h-10 w-auto" />
+            <Image src="/iCatch.png" alt="iCatch" width={140} height={40} />
           </Link>
 
           <div className="flex flex-wrap gap-16">

@@ -85,10 +85,8 @@ export default function Nav() {
             <Image
               src="/iCatch.png"
               alt="iCatch"
-              width={140}
+              width={120}
               height={40}
-              className="h-10 w-auto"
-              priority
             />
           </Link>
 
