@@ -6,9 +6,9 @@ import Image from "next/image";
 
 const navLinks = [
   { label: "How it works", href: "#how-it-works" },
-  { label: "Features", href: "#features" },
-  { label: "Payments", href: "#payments" },
-  { label: "Support", href: "#support" },
+  { label: "Emulator", href: "/emulator" },
+  { label: "PayNow", href: "/paynow" },
+  { label: "Settings", href: "/settings" },
 ];
 
 export default function Nav() {
