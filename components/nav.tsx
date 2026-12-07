@@ -9,7 +9,6 @@ const navLinks = [
   { label: "PayNow", href: "#paynow" },
   { label: "Safety", href: "#safety" },
   { label: "Help centre", href: "#help" },
-  { label: "Emulator", href: "/emulator" },
 ];
 
 function SettingsIcon() {
@@ -114,7 +113,7 @@ export default function Nav() {
               Settings
             </Link>
             <Link
-              href="#calibrate"
+              href="/emulator"
               className="flex min-h-11 items-center rounded-xl bg-brand px-5 text-[15px] font-bold text-white transition-colors hover:bg-brand-dark"
             >
               Try Me
@@ -184,7 +183,7 @@ export default function Nav() {
                 Settings
               </Link>
               <Link
-                href="#calibrate"
+                href="/emulator"
                 onClick={close}
                 className="flex min-h-12 items-center justify-center rounded-xl bg-brand text-base font-bold text-white"
               >
