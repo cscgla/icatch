@@ -3,30 +3,24 @@ import Link from "next/link";
 import Image from "next/image";
 
 const footerCols = [
-  {
-    title: "Product",
-    links: [
-      { label: "Features", href: "#features" },
-      { label: "Payments", href: "#payments" },
-      { label: "How it works", href: "#how-it-works" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "About", href: "#" },
-      { label: "Careers", href: "#" },
-      { label: "Contact", href: "#" },
-    ],
-  },
-  {
-    title: "Support",
-    links: [
-      { label: "Help center", href: "#" },
-      { label: "Accessibility", href: "#" },
-      { label: "Privacy", href: "#" },
-    ],
-  },
+  [
+    { label: "Safety", href: "#safety" },
+    { label: "Help centre", href: "#help" },
+  ],
+  [
+    { label: "For caregivers", href: "#caregivers" },
+    { label: "For clinicians", href: "#clinicians" },
+  ],
+  [
+    { label: "Accessibility", href: "#accessibility" },
+    { label: "Contact us", href: "#help" },
+  ],
+];
+
+const legalLinks = [
+  { label: "Terms of use", href: "#help" },
+  { label: "Privacy statement", href: "#help" },
+  { label: "Accessibility statement", href: "#accessibility" },
 ];
 
 async function getCurrentYear() {
@@ -39,59 +33,44 @@ export default async function Footer() {
   const currentYear = await getCurrentYear();
 
   return (
-    <footer className="border-t border-slate-100 bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
-          {/* Brand */}
-          <div className="col-span-2 md:col-span-1">
-            <Link href="/" className="flex items-center gap-2">
-              <Image
-                src="/iCatch.png"
-                alt="iCatch logo"
-                width={120}
-                height={32}
-                className=""
-              />
-            </Link>
-            <p className="mt-3 max-w-xs text-sm text-slate-500">
-              Control your phone with your eyes. Made for everyone.
-            </p>
-          </div>
+    <footer id="help" className="border-t border-slate-200 bg-haze">
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-12 px-6 pb-10 pt-16">
+        <div className="flex flex-wrap justify-between gap-10">
+          <Link href="/" aria-label="iCatch home" className="self-start">
+            <Image src="/iCatch.png" alt="iCatch" width={140} height={40} className="h-10 w-auto" />
+          </Link>
 
-          {footerCols.map((col) => (
-            <div key={col.title}>
-              <h3 className="text-sm font-semibold text-slate-900">
-                {col.title}
-              </h3>
-              <ul className="mt-4 space-y-3">
-                {col.links.map((link) => (
+          <div className="flex flex-wrap gap-16">
+            {footerCols.map((col, i) => (
+              <ul key={i} className="flex flex-col gap-3">
+                {col.map((link) => (
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="text-sm text-slate-500 transition-colors hover:text-slate-900"
+                      className="text-lg font-semibold text-ink transition-colors hover:text-brand"
                     >
                       {link.label}
                     </Link>
                   </li>
                 ))}
               </ul>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-slate-100 pt-6 sm:flex-row">
-          <p className="text-xs text-slate-400">
-            © {currentYear} iCatch. All rights reserved.
-          </p>
-          <div className="flex items-center gap-4">
-            {/* TODO: social icons */}
-            <Link href="#" className="text-xs text-slate-400 hover:text-slate-600">
-              Privacy
-            </Link>
-            <Link href="#" className="text-xs text-slate-400 hover:text-slate-600">
-              Terms
-            </Link>
+        <div id="accessibility" className="flex flex-wrap justify-between gap-4 border-t border-line pt-6">
+          <div className="flex flex-wrap gap-6">
+            {legalLinks.map((link) => (
+              <Link
+                key={link.label}
+                href={link.href}
+                className="text-sm text-slate-600 hover:text-ink"
+              >
+                {link.label}
+              </Link>
+            ))}
           </div>
+          <span className="text-sm text-slate-600">© {currentYear} iCatch</span>
         </div>
       </div>
     </footer>
