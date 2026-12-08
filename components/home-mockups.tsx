@@ -3,41 +3,6 @@
 
 import GazeRing from "@/components/gaze-ring";
 
-/* ---------- Hero card: gaze ring filling inside a camera frame ---------- */
-export function HeroGazeCard() {
-  return (
-    <div className="flex w-full max-w-[380px] flex-col items-center gap-4 rounded-[28px] border border-line bg-white px-8 py-10 shadow-[0_24px_48px_-24px_rgba(15,42,107,0.25)]">
-      <div className="flex h-[156px] w-[200px] items-center justify-center rounded-[20px] border-2 border-ring bg-[#f7faff]">
-        <svg width="160" height="120" viewBox="0 0 160 120" aria-hidden="true">
-          <path
-            d="M14 30V14h16M146 30V14h-16M14 90v16h16M146 90v16h-16"
-            fill="none"
-            stroke="#1d4ed8"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-          />
-          <circle cx="80" cy="60" r="34" fill="none" stroke="#d6e2f8" strokeWidth="9" />
-          <circle
-            cx="80"
-            cy="60"
-            r="34"
-            fill="none"
-            stroke="#1d4ed8"
-            strokeWidth="9"
-            strokeLinecap="round"
-            strokeDasharray="160 214"
-            transform="rotate(-90 80 60)"
-          />
-          <circle cx="80" cy="60" r="16" fill="#fff" stroke="#d6e2f8" strokeWidth="2" />
-          <circle cx="80" cy="60" r="6" fill="#1d4ed8" />
-        </svg>
-      </div>
-      <p className="text-center text-lg font-bold">Hold gaze to fill the ring</p>
-      <p className="text-center text-[15px] text-slate-600">No swipe or pinch required.</p>
-    </div>
-  );
-}
-
 /* ---------- Safe Pay Hold countdown ring ---------- */
 export function SafePayRing() {
   return (

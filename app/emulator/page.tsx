@@ -1,10 +1,16 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
 import Notch from "./notch";
 
+type AppId = "forms";
+
 type App = {
   name: string;
   href: string;
+  /** Opens inside the phone instead of navigating away. */
+  inPhone?: AppId;
   icon: React.ReactNode;
 };
 
@@ -42,6 +48,7 @@ const apps: App[] = [
   {
     name: "Yoodle Forms",
     href: "/forms",
+    inPhone: "forms",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-teal-600">
         {/* checklist */}
