@@ -1,4 +1,6 @@
 import Link from "next/link";
+import Image from "next/image";
+import Notch from "./notch";
 
 type App = {
   name: string;
@@ -6,31 +8,62 @@ type App = {
   icon: React.ReactNode;
 };
 
+/* ------------------------------------------------------------------ */
+/* Home-screen apps (top grid)                                         */
+/* ------------------------------------------------------------------ */
+
 const apps: App[] = [
   {
-    name: "Form App",
+    name: "iCatch",
+    href: "/",
+    icon: (
+      <Image
+        src="/logo.png"
+        alt="iCatch logo"
+        width={70}
+        height={70}
+        className="h-14 w-14"
+      />
+    ),
+  },
+  {
+    name: "UoG Bank",
+    href: "./emulator/uogBank",
+    icon: (
+      <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
+        {/* bank / columns */}
+        <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="white" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 9 12 4l8 5" />
+          <path strokeLinecap="round" d="M5 9v8M9 9v8M15 9v8M19 9v8M3 20h18" />
+        </svg>
+      </div>
+    ),
+  },
+  {
+    name: "Yoodle Forms",
     href: "/forms",
     icon: (
-      <div className="flex h-full w-full items-center justify-center bg-amber-500 text-2xl">
-        📋
+      <div className="flex h-full w-full items-center justify-center bg-teal-600">
+        {/* checklist */}
+        <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="white" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="m3 6 1.5 1.5L7 5" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="m3 13 1.5 1.5L7 12" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="m3 20 1.5 1.5L7 19" />
+          <path strokeLinecap="round" d="M11 6h10M11 13h10M11 20h10" />
+        </svg>
       </div>
     ),
   },
   {
-    name: "DBS PayNow",
-    href: "/paynow",
-    icon: (
-      <div className="flex h-full w-full items-center justify-center bg-neutral-800 text-2xl text-orange-400">
-        ₿
-      </div>
-    ),
-  },
-  {
-    name: "Social Media",
+    name: "Liklok",
     href: "/socialMedia",
     icon: (
-      <div className="flex h-full w-full items-center justify-center bg-slate-400 text-2xl">
-        👤
+      <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
+        {/* play button */}
+        <svg viewBox="0 0 24 24" className="h-8 w-8" fill="none" stroke="white" strokeWidth={1.8}>
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <path d="M10 8.5v7l6-3.5-6-3.5Z" fill="white" />
+        </svg>
       </div>
     ),
   },
@@ -38,86 +71,133 @@ const apps: App[] = [
 
 function AppIcon({ app }: { app: App }) {
   return (
-    <Link href={app.href} className="flex flex-col items-center gap-1 group">
+    <Link href={app.href} className="group flex flex-col items-center gap-1.5">
       <div className="h-14 w-14 overflow-hidden rounded-2xl shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
         {app.icon}
       </div>
-      <span className="max-w-[4.5rem] truncate text-[10px] text-white/80">
+      <span className="max-w-[4.5rem] truncate text-center text-xs font-medium text-white">
         {app.name}
       </span>
     </Link>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Dock apps                                                           */
+/* ------------------------------------------------------------------ */
+
+const dock = [
+  {
+    name: "Phone",
+    bg: "bg-green-600",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-7 w-7" fill="white">
+        <path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.3.2 2.5.57 3.6a1 1 0 0 1-.25 1l-2.2 2.2Z" />
+      </svg>
+    ),
+  },
+  {
+    name: "Browser",
+    bg: "bg-white",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="#2563eb" strokeWidth={1.8}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18" />
+      </svg>
+    ),
+  },
+  {
+    name: "Messages",
+    bg: "bg-green-700",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-7 w-7" fill="white">
+        <path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+      </svg>
+    ),
+  },
+  {
+    name: "Music",
+    bg: "bg-rose-600",
+    icon: (
+      <svg viewBox="0 0 24 24" className="h-7 w-7" fill="white">
+        <path d="M9 17V5l10-2v12" fill="none" stroke="white" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="7" cy="17" r="2.2" />
+        <circle cx="17" cy="15" r="2.2" />
+      </svg>
+    ),
+  },
+];
+
+function DockIcon({ item }: { item: (typeof dock)[number] }) {
+  return (
+    <button
+      aria-label={item.name}
+      className={`flex h-14 w-14 items-center justify-center rounded-2xl shadow-md ${item.bg}`}
+    >
+      {item.icon}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function EmulatorPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-black p-4">
+    <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
       {/* Phone frame */}
-      <div className="relative flex h-[640px] w-[320px] flex-col rounded-[2.5rem] border-2 border-neutral-700 bg-black p-4 shadow-2xl">
-        {/* App grid */}
-        <div className="grid grid-cols-4 gap-x-3 gap-y-5 pt-6">
-          {apps.map((app) => (
-            <AppIcon key={app.name} app={app} />
-          ))}
+      <div className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl">
+        {/* Wallpaper: layered waves */}
+        <div className="absolute inset-0">
+          <svg viewBox="0 0 380 760" preserveAspectRatio="none" className="h-full w-full">
+            {/* base / top */}
+            <rect width="380" height="760" fill="#b23714" />
+            {/* orange */}
+            <path d="M0 250 C 120 210 240 300 380 250 L380 760 L0 760 Z" fill="#e8671b" />
+            {/* pink */}
+            <path d="M0 400 C 130 350 250 470 380 400 L380 760 L0 760 Z" fill="#d6246e" />
+            {/* maroon */}
+            <path d="M120 600 C 220 560 320 640 380 600 L380 760 L120 760 Z" fill="#8f1343" />
+            {/* purple */}
+            <path d="M0 680 C 120 630 250 720 380 670 L380 760 L0 760 Z" fill="#5b2bb0" />
+          </svg>
         </div>
 
-        {/* Bottom nav bar */}
-        <div className="mt-auto">
-          {/* Home indicator */}
-          <div className="mx-auto mb-4 h-1 w-24 rounded-full bg-white/60" />
-
-          <div className="flex items-center justify-around text-white/70">
-            {/* Home */}
-            <button aria-label="Home" className="p-2 hover:text-white">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.8}
-                className="h-5 w-5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75"
-                />
-              </svg>
-            </button>
-
-            {/* Recents / grid */}
-            <button aria-label="Recent apps" className="p-2 hover:text-white">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="h-5 w-5"
-              >
-                <rect x="4" y="4" width="7" height="7" rx="1.5" />
-                <rect x="13" y="4" width="7" height="7" rx="1.5" />
-                <rect x="4" y="13" width="7" height="7" rx="1.5" />
-                <rect x="13" y="13" width="7" height="7" rx="1.5" />
-              </svg>
-            </button>
-
-            {/* Settings / tune */}
-            <button aria-label="Settings" className="p-2 hover:text-white">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.8}
-                className="h-5 w-5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 6h12M6 6a2 2 0 1 0 0-.001M6 6v12M18 18H6m12 0a2 2 0 1 0 0 .001M18 18V6m0 12a2 2 0 1 0 0-.001"
-                />
-              </svg>
-            </button>
+        {/* Screen content */}
+        <div className="relative flex h-full flex-col">
+          <Notch />
+          {/* Top app grid */}
+          <div className="grid grid-cols-4 gap-x-4 gap-y-5 px-5 pt-4">
+            {apps.map((app) => (
+              <AppIcon key={app.name} app={app} />
+            ))}
           </div>
+
+          {/* iCATCH hint pill */}
+          <div className="mt-auto flex justify-center px-4">
+            <div className="rounded-full bg-white px-5 py-3 text-sm shadow-lg">
+              <span className="font-bold text-blue-600">iCATCH</span>{" "}
+              <span className="text-slate-700">Look at an app to open it</span>
+            </div>
+          </div>
+
+          {/* Page dots */}
+          <div className="mt-4 flex justify-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-white" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+          </div>
+
+          {/* Dock */}
+          <div className="mx-3 mt-4 mb-2 flex items-center justify-around rounded-[2rem] bg-white/25 px-3 py-3 backdrop-blur-md">
+            {dock.map((item) => (
+              <DockIcon key={item.name} item={item} />
+            ))}
+          </div>
+
+          {/* Home indicator */}
+          <div className="mx-auto mb-2 h-1 w-32 rounded-full bg-white/70" />
         </div>
       </div>
     </div>
