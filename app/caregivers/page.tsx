@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import type { ReactNode } from "react";
-import Nav from "@/components/nav";
-import Footer from "@/components/footer";
 import { SafePayRing } from "@/components/home-mockups";
 import { HeroLead, HeroTitle, PhotoHero, heroButton } from "@/components/hero";
 import SetupChecklistCard from "@/components/setup-checklist";
@@ -120,7 +118,6 @@ const primaryButton =
 export default function Caregivers() {
   return (
     <div className="min-h-screen bg-white text-ink">
-      <Nav active="caregivers" />
       <main>
         <PhotoHero
           image="/images/hero-caregivers.jpg"
@@ -355,7 +352,6 @@ export default function Caregivers() {
         </section>
       </main>
 
-      <Footer />
     </div>
   );
 }

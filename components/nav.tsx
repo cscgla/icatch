@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 
 const navLinks = [
   { label: "Demos", href: "/#paynow" },
@@ -14,11 +15,10 @@ const audiences = [
   { key: "caregivers", label: "For caregivers", href: "/caregivers" },
 ] as const;
 
-export default function Nav({
-  active = "you",
-}: {
-  active?: "you" | "caregivers";
-}) {
+export default function Nav() {
+  // Rendered once by the root layout; the audience switch follows the URL.
+  const pathname = usePathname();
+  const active = pathname.startsWith("/caregivers") ? "caregivers" : "you";
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
 
