@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Notch from "./notch";
 import FormApp from "../../components/form-app";
@@ -32,7 +31,6 @@ const apps: App[] = [
         alt="iCatch logo"
         width={70}
         height={70}
-        className="h-14 w-14"
       />
     ),
   },
@@ -82,35 +80,88 @@ const apps: App[] = [
   },
 ];
 
-function AppIcon({ app, onOpen }: { app: App; onOpen: (id: AppId) => void }) {
-  const inner = (
-    <>
-      <div className="h-14 w-14 overflow-hidden rounded-2xl shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
-        {app.icon}
-      </div>
-      <span className="max-w-[4.5rem] truncate text-center text-xs font-medium text-white">
-        {app.name}
-      </span>
-    </>
+/* ------------------------------------------------------------------ */
+/* Hover/focus dwell timer: fills over holdMs, then fires onComplete.  */
+/* ------------------------------------------------------------------ */
+
+function useHold(onComplete: () => void, holdMs = 1500) {
+  const [progress, setProgress] = useState(0);
+  const raf = useRef<number | null>(null);
+
+  const cancel = useCallback(() => {
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+    raf.current = null;
+    setProgress(0);
+  }, []);
+
+  const begin = useCallback(() => {
+    if (raf.current !== null) return;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / holdMs);
+      if (p >= 1) {
+        raf.current = null;
+        setProgress(0);
+        onComplete();
+        return;
+      }
+      setProgress(p);
+      raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+  }, [holdMs, onComplete]);
+
+  useEffect(
+    () => () => {
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+    },
+    [],
   );
 
-  // Apps that open inside the phone render as a button; others navigate.
-  if (app.inPhone) {
-    return (
-      <button
-        type="button"
-        onClick={() => onOpen(app.inPhone!)}
-        className="group flex flex-col items-center gap-1.5"
-      >
-        {inner}
-      </button>
-    );
-  }
+  return { progress, begin, cancel };
+}
+
+/**
+ * AppIcon — hover/focus to dwell. The label fills blue left→right as the
+ * dwell progresses, and the app "clicks in" when it reaches 100%.
+ * A direct click still activates immediately.
+ */
+function AppIcon({ app, onOpen }: { app: App; onOpen: (id: AppId) => void }) {
+  const activate = useCallback(() => {
+    if (app.inPhone) onOpen(app.inPhone);
+  }, [app, onOpen]);
+
+  const { progress, begin, cancel } = useHold(activate, 1500);
 
   return (
-    <Link href={app.href} className="group flex flex-col items-center gap-1.5">
-      {inner}
-    </Link>
+    <button
+      type="button"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        activate();
+      }}
+      className="group flex flex-col items-center gap-1.5"
+    >
+      <div className="h-14 w-14 bg-blue-700 overflow-hidden rounded-2xl shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
+        {app.icon}
+      </div>
+      {/* label: blue fills left→right as the dwell progresses */}
+      <span className="relative max-w-[5rem] truncate text-center text-xs font-medium">
+        <span className="text-white">{app.name}</span>
+        <span
+          aria-hidden
+          className="absolute inset-0 overflow-hidden whitespace-nowrap text-blue-300"
+          style={{ width: `${progress * 100}%` }}
+        >
+          {app.name}
+        </span>
+      </span>
+    </button>
   );
 }
 
