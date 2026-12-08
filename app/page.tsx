@@ -1,19 +1,38 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import Nav from "@/components/nav";
+import Footer from "@/components/footer";
+import Image from "next/image";
 import {
   CalibrationGrid,
   FeedPhone,
   FormPhone,
-  HeroGazeCard,
   PayNowPhone,
   QuickChips,
   SafePayRing,
 } from "@/components/home-mockups";
+import {
+  HeroLead,
+  HeroPayCard,
+  HeroTitle,
+  PhotoHero,
+  heroButton,
+} from "@/components/hero";
 
 // Data
+const alsoFor = ["Parkinson's", "Arthritis", "Cerebral Palsy"];
+
 const stats = [
-  { value: "10,664", title: "Strokes in 2023", desc: "Stroke episodes recorded in Singapore." },
-  { value: "+59%", title: "In 10 years", desc: "More stroke episodes than in 2013." },
+  {
+    value: "10,664",
+    title: "Strokes in 2023",
+    desc: "Stroke episodes recorded in Singapore.",
+  },
+  {
+    value: "+59%",
+    title: "In 10 years",
+    desc: "More stroke episodes than in 2013.",
+  },
   { value: "29", title: "Every day", desc: "Average strokes per day in 2023." },
 ];
 
@@ -72,11 +91,21 @@ const everydayTasks: { title: string; desc: string; icon: ReactNode }[] = [
 ];
 
 // Shared building blocks
-function SectionHeading({ title, desc, eyebrow }: { title: string; desc: string; eyebrow?: string }) {
+function SectionHeading({
+  title,
+  desc,
+  eyebrow,
+}: {
+  title: string;
+  desc: string;
+  eyebrow?: string;
+}) {
   return (
     <div className="flex flex-col items-center gap-3 text-center">
       {eyebrow && (
-        <p className="text-[13px] font-bold tracking-[0.08em] text-brand">{eyebrow}</p>
+        <p className="text-[13px] font-bold tracking-[0.08em] text-brand">
+          {eyebrow}
+        </p>
       )}
       <h2 className="text-[32px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[44px]">
         {title}
@@ -103,7 +132,10 @@ function FeatureCopy({
         {title}
       </h2>
       <p className="text-lg leading-relaxed text-slate-600">{desc}</p>
-      <Link href={href} className="text-xl font-bold text-brand hover:text-brand-dark">
+      <Link
+        href={href}
+        className="text-xl font-bold text-brand hover:text-brand-dark"
+      >
         {cta} →
       </Link>
     </div>
@@ -117,47 +149,54 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-white text-ink">
       <main>
-        {/* Hero */}
-        <section id="top" className="bg-mist">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-14 px-6 py-16 md:pb-[104px] md:pt-24">
-            <div className="flex min-w-0 flex-1 basis-[560px] flex-col gap-7">
-              <h1 className="text-[40px] font-extrabold leading-[1.05] tracking-[-0.035em] sm:text-[64px]">
-                Control your phone with your eyes for{" "}
-                <span className="mt-2 inline-block rounded-2xl border-2 border-ring bg-white px-[22px] py-0.5 align-middle font-mono text-[30px] font-semibold tracking-normal text-brand sm:text-5xl">
-                  Stroke Survivors
-                </span>
-              </h1>
-              <p className="max-w-[560px] text-xl leading-relaxed text-slate-700">
-                Look to select with clear feedback—built for independent PayNow
-                payments and daily tasks.
+        <PhotoHero
+          image="/images/hero-home.jpg"
+          alt="An older woman smiles as she dances with a carer in a care home lounge, while other residents watch and clap"
+          photoHeight="h-[360px]"
+          card={<HeroPayCard />}
+          copy={
+            <>
+              <HeroTitle>Pay for your kopi with just a look</HeroTitle>
+              <HeroLead>
+                After a stroke, small buttons can be hard to tap. iCATCH lets
+                you PayNow and get things done with your eyes.
+              </HeroLead>
+              <Link href="/emulator" className={heroButton}>
+                Try me →
+              </Link>
+              <p className="text-[15px] text-slate-700 md:hidden">
+                Also for Parkinson&apos;s, Arthritis and Cerebral Palsy.
               </p>
-              <div className="flex flex-wrap gap-3">
-                <Link href="/paynow" className={`${primaryButton} min-h-14 px-7 text-[17px]`}>
-                  Get Started
-                </Link>
-                <Link
-                  href="#how"
-                  className="flex min-h-14 items-center rounded-[14px] border-[1.5px] border-slate-400 bg-white px-7 text-[17px] font-bold text-ink transition-colors hover:bg-haze"
-                >
-                  Read more
-                </Link>
+              <div className="hidden flex-wrap items-center gap-2 text-[15px] md:flex">
+                <span>Also for</span>
+                <ul className="flex flex-wrap gap-2">
+                  {alsoFor.map((c) => (
+                    <li
+                      key={c}
+                      className="rounded-full border border-[#c3cde0] px-3.5 py-[7px]"
+                    >
+                      {c}
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </div>
-            <div className="flex flex-[0_1_380px] justify-center">
-              <HeroGazeCard />
-            </div>
-          </div>
-        </section>
+            </>
+          }
+        />
 
         {/* Stats */}
-        <section className="px-6 py-20 md:py-28">
+        <section
+          id="stats"
+          className="scroll-mt-24 px-4 py-14 sm:px-6 md:py-28"
+        >
           <div className="mx-auto flex max-w-[1200px] flex-col gap-12">
             <div className="flex flex-col items-center gap-3 text-center">
               <h2 className="text-[32px] font-extrabold leading-tight sm:text-[40px]">
                 More people are having strokes
               </h2>
               <p className="text-xl text-slate-600">
-                A stroke can leave hands weak or unsteady, making banking apps hard to use.
+                A stroke can leave hands weak or unsteady, making banking apps
+                hard to use.
               </p>
             </div>
 
@@ -166,7 +205,9 @@ export default function Home() {
                 <div
                   key={s.value}
                   className={`flex flex-col items-center gap-2 px-8 py-10 text-center ${
-                    i > 0 ? "border-t border-line sm:border-l sm:border-t-0" : ""
+                    i > 0
+                      ? "border-t border-line sm:border-l sm:border-t-0"
+                      : ""
                   }`}
                 >
                   <dd className="order-first text-[56px] font-extrabold leading-none text-brand">
@@ -179,15 +220,22 @@ export default function Home() {
             </dl>
 
             <figure className="flex flex-col items-center gap-4">
-              <figcaption className="text-xl font-bold">Stroke episodes in Singapore</figcaption>
+              <figcaption className="text-xl font-bold">
+                Stroke episodes in Singapore
+              </figcaption>
               <div
                 role="img"
                 aria-label="Bar chart: stroke episodes rose from 6,720 in 2013 to 10,664 in 2023"
                 className="flex h-[254px] w-full max-w-[560px] items-end justify-center gap-16 border-b-2 border-slate-300"
               >
                 {chartBars.map((b, i) => (
-                  <div key={b.year} className="flex flex-col items-center gap-2">
-                    <div className="text-2xl font-extrabold">{b.value.toLocaleString("en-SG")}</div>
+                  <div
+                    key={b.year}
+                    className="flex flex-col items-center gap-2"
+                  >
+                    <div className="text-2xl font-extrabold">
+                      {b.value.toLocaleString("en-SG")}
+                    </div>
                     <div
                       className={`w-[120px] rounded-t-lg ${i === chartBars.length - 1 ? "bg-brand" : "bg-[#93b4f5]"}`}
                       style={{ height: Math.round((b.value / chartMax) * 200) }}
@@ -195,7 +243,10 @@ export default function Home() {
                   </div>
                 ))}
               </div>
-              <div aria-hidden="true" className="flex justify-center gap-16 text-lg font-semibold text-slate-600">
+              <div
+                aria-hidden="true"
+                className="flex justify-center gap-16 text-lg font-semibold text-slate-600"
+              >
                 {chartBars.map((b) => (
                   <div key={b.year} className="w-[120px] text-center">
                     {b.year}
@@ -207,32 +258,34 @@ export default function Home() {
         </section>
 
         {/* Safe Pay Hold */}
-        <section id="safety" className="scroll-mt-24 px-6">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-10 rounded-[32px] bg-navy p-8 text-white sm:p-14">
-            <div className="flex min-w-0 flex-1 basis-[520px] flex-col items-start gap-5">
-              <h2 className="text-3xl font-extrabold leading-tight tracking-[-0.025em] sm:text-[40px]">
+        <section id="safety" className="scroll-mt-24 px-4 sm:px-6">
+          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-7 rounded-3xl bg-navy px-6 py-8 text-white sm:gap-10 sm:rounded-[32px] sm:p-14">
+            <div className="flex min-w-0 flex-1 basis-[520px] flex-col items-start gap-4 sm:gap-5">
+              <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[40px] sm:tracking-[-0.025em]">
                 Pay with confidence using Safe Pay Hold
               </h2>
-              <p className="max-w-[520px] text-lg leading-relaxed text-on-navy">
+              <p className="max-w-[520px] text-[17px] leading-relaxed text-on-navy sm:text-lg">
                 The final payment step needs a longer gaze hold, so a passing
                 glance never sends money by mistake.
               </p>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-col gap-2.5 self-stretch sm:flex-row sm:flex-wrap sm:gap-3 sm:self-auto">
                 <Link
                   href="/paynow"
-                  className="flex min-h-[52px] items-center rounded-[14px] bg-sun px-6 text-base font-bold text-[#3b2a00] transition-colors hover:bg-[#fcd34d]"
+                  className="flex min-h-[52px] items-center justify-center rounded-[14px] bg-sun px-6 text-base font-bold text-[#3b2a00] transition-colors hover:bg-[#fcd34d]"
                 >
                   Try PayNow
                 </Link>
                 <Link
                   href="#how"
-                  className="flex min-h-[52px] items-center rounded-[14px] border-[1.5px] border-[#6b83b8] px-6 text-base font-bold text-white transition-colors hover:bg-navy-line"
+                  className="flex min-h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-[#6b83b8] px-6 text-base font-bold text-white transition-colors hover:bg-navy-line"
                 >
                   See how it works
                 </Link>
               </div>
             </div>
-            <SafePayRing />
+            <div className="flex w-full justify-center sm:w-auto">
+              <SafePayRing />
+            </div>
           </div>
         </section>
 
@@ -245,7 +298,10 @@ export default function Home() {
             />
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {everydayTasks.map((t) => (
-                <div key={t.title} className="flex flex-col gap-4 rounded-3xl border border-line bg-white p-7">
+                <div
+                  key={t.title}
+                  className="flex flex-col gap-4 rounded-3xl border border-line bg-white p-7"
+                >
                   <div className="flex h-[140px] items-center justify-center rounded-2xl bg-mist">
                     <svg
                       width="56"
@@ -352,39 +408,61 @@ export default function Home() {
                   New to iCatch?
                 </h2>
                 <p className="max-w-[460px] text-lg leading-relaxed text-slate-600">
-                  Calibrate your gaze in a few steps, then try your first PayNow transfer.
+                  Calibrate your gaze in a few steps, then try your first PayNow
+                  transfer.
                 </p>
-                <Link href="#calibrate" className={`${primaryButton} min-h-[52px] px-6 text-base`}>
+                <Link
+                  href="#calibrate"
+                  className={`${primaryButton} min-h-[52px] justify-center self-stretch px-6 text-base sm:self-auto`}
+                >
                   Get started
                 </Link>
               </div>
-              {/* TODO: replace with the onboarding photo from the design (<Image />) */}
-              <div
-                className="flex min-h-[300px] flex-1 basis-[400px] items-center justify-center bg-mist text-sm font-medium text-slate-500 md:max-w-[572px]"
-                aria-hidden="true"
-              >
-                Onboarding photo
+              <div className="relative h-60 w-full flex-1 basis-[400px] sm:h-auto sm:min-h-[399px] md:max-w-[572px]">
+                <Image
+                  src="/images/onboarding.png"
+                  alt="Illustration of a man smiling at a phone propped on a stand on his table"
+                  fill
+                  sizes="(min-width: 768px) 572px, 100vw"
+                  className="object-cover"
+                />
               </div>
             </div>
 
-            <div className="grid gap-6 md:grid-cols-2">
-              <div id="caregivers" className="flex scroll-mt-24 flex-col gap-3.5 rounded-[28px] border border-line bg-white p-8 sm:p-10">
-                <h3 className="text-[26px] font-extrabold tracking-[-0.02em]">
-                  Supporting a stroke survivor?
+            <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
+              <div
+                id="caregivers"
+                className="flex scroll-mt-24 flex-col gap-3 rounded-3xl border border-line bg-white px-6 py-7 sm:gap-3.5 sm:rounded-[28px] sm:p-10"
+              >
+                <h3 className="text-[22px] font-extrabold tracking-[-0.02em] sm:text-[26px]">
+                  Supporting someone with Stroke Survivor?
                 </h3>
-                <p className="text-[17px] text-slate-600">
-                  Help them set up iCatch, then step back while they pay and message on their own.
+                <p className="text-base text-slate-600 sm:text-[17px]">
+                  Help them set up iCatch, then step back while they pay and
+                  message on their own.
                 </p>
-                <Link href="/settings" className="text-xl font-bold text-brand hover:text-brand-dark">
-                  Set up iCatch for someone →
+                <Link
+                  href="/caregivers"
+                  className="text-lg font-bold text-brand hover:text-brand-dark sm:text-xl"
+                >
+                  Setup iCatch for someone →
                 </Link>
               </div>
-              <div id="clinicians" className="flex scroll-mt-24 flex-col gap-3.5 rounded-[28px] border border-line bg-white p-8 sm:p-10">
-                <h3 className="text-[26px] font-extrabold tracking-[-0.02em]">Working with patients?</h3>
-                <p className="text-[17px] text-slate-600">
-                  Recommend iCatch to people whose hand or arm strength makes touchscreens tiring.
+              <div
+                id="clinicians"
+                className="flex scroll-mt-24 flex-col gap-3 rounded-3xl border border-line bg-white px-6 py-7 sm:gap-3.5 sm:rounded-[28px] sm:p-10"
+              >
+                <h3 className="text-[22px] font-extrabold tracking-[-0.02em] sm:text-[26px]">
+                  Working with patients?
+                </h3>
+                <p className="text-base text-slate-600 sm:text-[17px]">
+                  Recommend iCatch to people whose hand or arm strength makes
+                  touchscreens tiring.
                 </p>
-                <Link href="#help" className="text-xl font-bold text-brand hover:text-brand-dark">
+                <Link
+                  href="/caregivers#clinicians"
+                  className="text-lg font-bold text-brand hover:text-brand-dark sm:text-xl"
+                >
                   Information for clinicians →
                 </Link>
               </div>
