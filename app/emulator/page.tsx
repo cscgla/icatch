@@ -6,8 +6,9 @@ import Notch from "./notch";
 import FormApp from "../../components/form-app";
 import PayNowFlow from "../../components/payNowFlow";
 import SocialMediaApp from "../../components/socialMediaApp";
+import SettingsApp from "@/components/settings";
 
-type AppId = "forms" | "uogBank" | "socialMedia";
+type AppId = "forms" | "uogBank" | "socialMedia" | "settings";
 
 type App = {
   name: string;
@@ -24,7 +25,8 @@ type App = {
 const apps: App[] = [
   {
     name: "iCatch",
-    href: "/",
+    href: "/settings",
+    inPhone: "settings",
     icon: (
       <Image
         src="/logo.png"
@@ -36,7 +38,7 @@ const apps: App[] = [
   },
   {
     name: "UoG Bank",
-    href: "./uogBank",
+    href: "/uogBank",
     inPhone: "uogBank",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
@@ -303,6 +305,10 @@ export default function EmulatorPage() {
         ) : openApp === "socialMedia" ? (
           <div className="h-full w-full bg-white">
             <SocialMediaApp onExit={() => setOpenApp(null)} />
+          </div>
+        ) : openApp === "settings" ? (
+          <div className="h-full w-full bg-white">
+            <SettingsApp onExit={() => setOpenApp(null)} />
           </div>
         ) : (
           <HomeScreen onOpen={setOpenApp} />
