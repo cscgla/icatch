@@ -1,8 +1,16 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
+import FormApp from "@/components/form-app";
+
+type AppId = "forms";
 
 type App = {
   name: string;
   href: string;
+  /** Opens inside the phone instead of navigating away. */
+  inPhone?: AppId;
   icon: React.ReactNode;
 };
 
@@ -10,6 +18,7 @@ const apps: App[] = [
   {
     name: "Form App",
     href: "/forms",
+    inPhone: "forms",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-amber-500 text-2xl">
         📋
@@ -36,39 +45,68 @@ const apps: App[] = [
   },
 ];
 
-function AppIcon({ app }: { app: App }) {
-  return (
-    <Link href={app.href} className="flex flex-col items-center gap-1 group">
+function AppIcon({ app, onOpen }: { app: App; onOpen: (id: AppId) => void }) {
+  const inner = (
+    <>
       <div className="h-14 w-14 overflow-hidden rounded-2xl shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
         {app.icon}
       </div>
       <span className="max-w-[4.5rem] truncate text-[10px] text-white/80">
         {app.name}
       </span>
+    </>
+  );
+
+  if (app.inPhone) {
+    const id = app.inPhone;
+    return (
+      <button onClick={() => onOpen(id)} className="flex flex-col items-center gap-1 group">
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <Link href={app.href} className="flex flex-col items-center gap-1 group">
+      {inner}
     </Link>
   );
 }
 
 export default function EmulatorPage() {
+  const [openApp, setOpenApp] = useState<AppId | null>(null);
+  const goHome = () => setOpenApp(null);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-black p-4">
       {/* Phone frame */}
-      <div className="relative flex h-[640px] w-[320px] flex-col rounded-[2.5rem] border-2 border-neutral-700 bg-black p-4 shadow-2xl">
-        {/* App grid */}
-        <div className="grid grid-cols-4 gap-x-3 gap-y-5 pt-6">
-          {apps.map((app) => (
-            <AppIcon key={app.name} app={app} />
-          ))}
-        </div>
+      <div
+        className={`relative flex h-[640px] w-[320px] flex-col rounded-[2.5rem] border-2 border-neutral-700 bg-black shadow-2xl ${
+          openApp ? "p-2" : "p-4"
+        }`}
+      >
+        {openApp ? (
+          /* Running app */
+          <div className="min-h-0 flex-1 overflow-hidden rounded-[2rem] bg-white">
+            {openApp === "forms" && <FormApp key="forms" onExit={goHome} />}
+          </div>
+        ) : (
+          /* App grid */
+          <div className="grid grid-cols-4 gap-x-3 gap-y-5 pt-6">
+            {apps.map((app) => (
+              <AppIcon key={app.name} app={app} onOpen={setOpenApp} />
+            ))}
+          </div>
+        )}
 
         {/* Bottom nav bar */}
-        <div className="mt-auto">
+        <div className={openApp ? "mt-1" : "mt-auto"}>
           {/* Home indicator */}
-          <div className="mx-auto mb-4 h-1 w-24 rounded-full bg-white/60" />
+          <div className={`mx-auto h-1 w-24 rounded-full bg-white/60 ${openApp ? "mb-1" : "mb-4"}`} />
 
           <div className="flex items-center justify-around text-white/70">
             {/* Home */}
-            <button aria-label="Home" className="p-2 hover:text-white">
+            <button aria-label="Home" onClick={goHome} className="p-2 hover:text-white">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 24 24"
