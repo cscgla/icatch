@@ -6,8 +6,9 @@ import Image from "next/image";
 import Notch from "./notch";
 import FormApp from "../../components/form-app";
 import PayNowFlow from "../../components/payNowFlow";
+import SocialMediaApp from "../../components/socialMediaApp";
 
-type AppId = "forms" | "uogBank";
+type AppId = "forms" | "uogBank" | "socialMedia";
 
 type App = {
   name: string;
@@ -37,7 +38,7 @@ const apps: App[] = [
   },
   {
     name: "UoG Bank",
-    href: "./emulator/uogBank",
+    href: "./uogBank",
     inPhone: "uogBank",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
@@ -68,6 +69,7 @@ const apps: App[] = [
   {
     name: "Liklok",
     href: "/socialMedia",
+    inPhone: "socialMedia",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
         {/* play button */}
@@ -246,6 +248,10 @@ export default function EmulatorPage() {
         ) : openApp === "uogBank" ? (
           <div className="h-full w-full bg-white">
             <PayNowFlow onExit={() => setOpenApp(null)} />
+          </div>
+        ) : openApp === "socialMedia" ? (
+          <div className="h-full w-full bg-white">
+            <SocialMediaApp onExit={() => setOpenApp(null)} />
           </div>
         ) : (
           <HomeScreen onOpen={setOpenApp} />
