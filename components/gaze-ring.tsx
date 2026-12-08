@@ -1,49 +1,43 @@
-// Circular dwell-progress ring used throughout the iCatch UI.
-// `progress` is 0–1: how much of the gaze hold has completed.
-
-type GazeRingProps = {
-  size?: number;
-  radius?: number;
-  strokeWidth?: number;
-  progress: number;
-  track?: string;
-  fill?: string;
-  className?: string;
-};
-
+/**
+ * GazeRing — the circular "fill on gaze" indicator.
+ *  progress: 0..1  (0 = empty ring, 1 = full ring)
+ */
 export default function GazeRing({
-  size = 28,
-  radius = 11,
-  strokeWidth = 3,
-  progress,
-  track = "#c7d6f7",
-  fill = "#1d4ed8",
-  className,
-}: GazeRingProps) {
-  const c = size / 2;
-  const circumference = 2 * Math.PI * radius;
-  const dash = Math.max(0, Math.min(1, progress)) * circumference;
+  size = 24,
+  progress = 0,
+  color = "#2563eb", // blue-600
+}: {
+  size?: number;
+  progress?: number;
+  color?: string;
+}) {
+  const stroke = 2.5;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(1, progress));
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <circle cx={c} cy={c} r={radius} stroke={track} strokeWidth={strokeWidth} />
-      {progress > 0 && (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="#e2e8f0"
+        strokeWidth={stroke}
+      />
+      {p > 0 && (
         <circle
-          cx={c}
-          cy={c}
-          r={radius}
-          stroke={fill}
-          strokeWidth={strokeWidth}
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
           strokeLinecap="round"
-          strokeDasharray={`${dash} ${circumference}`}
-          transform={`rotate(-90 ${c} ${c})`}
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - p)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       )}
     </svg>

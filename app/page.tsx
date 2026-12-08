@@ -1,7 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import Nav from "@/components/nav";
-import Footer from "@/components/footer";
 import {
   CalibrationGrid,
   FeedPhone,
@@ -118,7 +116,6 @@ const primaryButton =
 export default function Home() {
   return (
     <div className="min-h-screen bg-white text-ink">
-      <Nav />
       <main>
         {/* Hero */}
         <section id="top" className="bg-mist">
@@ -395,8 +392,6 @@ export default function Home() {
           </div>
         </section>
       </main>
-
-      <Footer />
     </div>
   );
 }
