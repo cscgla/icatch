@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import Notch from "./notch";
+import FormApp from "../../components/form-app";
+import PayNowFlow from "../../components/payNowFlow";
 
-type AppId = "forms";
+type AppId = "forms" | "uogBank";
 
 type App = {
   name: string;
@@ -35,6 +38,7 @@ const apps: App[] = [
   {
     name: "UoG Bank",
     href: "./emulator/uogBank",
+    inPhone: "uogBank",
     icon: (
       <div className="flex h-full w-full items-center justify-center bg-[#0b1f3a]">
         {/* bank / columns */}
@@ -76,15 +80,34 @@ const apps: App[] = [
   },
 ];
 
-function AppIcon({ app }: { app: App }) {
-  return (
-    <Link href={app.href} className="group flex flex-col items-center gap-1.5">
+function AppIcon({ app, onOpen }: { app: App; onOpen: (id: AppId) => void }) {
+  const inner = (
+    <>
       <div className="h-14 w-14 overflow-hidden rounded-2xl shadow-md transition-transform group-hover:scale-105 group-active:scale-95">
         {app.icon}
       </div>
       <span className="max-w-[4.5rem] truncate text-center text-xs font-medium text-white">
         {app.name}
       </span>
+    </>
+  );
+
+  // Apps that open inside the phone render as a button; others navigate.
+  if (app.inPhone) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpen(app.inPhone!)}
+        className="group flex flex-col items-center gap-1.5"
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <Link href={app.href} className="group flex flex-col items-center gap-1.5">
+      {inner}
     </Link>
   );
 }
@@ -147,65 +170,86 @@ function DockIcon({ item }: { item: (typeof dock)[number] }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Home screen (app grid + pill + dock)                                */
+/* ------------------------------------------------------------------ */
+
+function HomeScreen({ onOpen }: { onOpen: (id: AppId) => void }) {
+  return (
+    <>
+      {/* Wallpaper: layered waves */}
+      <div className="absolute inset-0">
+        <svg viewBox="0 0 380 760" preserveAspectRatio="none" className="h-full w-full">
+          <rect width="380" height="760" fill="#b23714" />
+          <path d="M0 250 C 120 210 240 300 380 250 L380 760 L0 760 Z" fill="#e8671b" />
+          <path d="M0 400 C 130 350 250 470 380 400 L380 760 L0 760 Z" fill="#d6246e" />
+          <path d="M120 600 C 220 560 320 640 380 600 L380 760 L120 760 Z" fill="#8f1343" />
+          <path d="M0 680 C 120 630 250 720 380 670 L380 760 L0 760 Z" fill="#5b2bb0" />
+        </svg>
+      </div>
+
+      {/* Screen content */}
+      <div className="relative flex h-full flex-col">
+        <Notch />
+
+        {/* Top app grid */}
+        <div className="grid grid-cols-4 gap-x-4 gap-y-5 px-5 pt-4">
+          {apps.map((app) => (
+            <AppIcon key={app.name} app={app} onOpen={onOpen} />
+          ))}
+        </div>
+
+        {/* iCATCH hint pill */}
+        <div className="mt-auto flex justify-center px-4">
+          <div className="rounded-full bg-white px-5 py-3 text-sm shadow-lg">
+            <span className="font-bold text-blue-600">iCATCH</span>{" "}
+            <span className="text-slate-700">Look at an app to open it</span>
+          </div>
+        </div>
+
+        {/* Page dots */}
+        <div className="mt-4 flex justify-center gap-2">
+          <span className="h-1.5 w-1.5 rounded-full bg-white" />
+          <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+          <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+        </div>
+
+        {/* Dock */}
+        <div className="mx-3 mt-4 mb-2 flex items-center justify-around rounded-[2rem] bg-white/25 px-3 py-3 backdrop-blur-md">
+          {dock.map((item) => (
+            <DockIcon key={item.name} item={item} />
+          ))}
+        </div>
+
+        {/* Home indicator */}
+        <div className="mx-auto mb-2 h-1 w-32 rounded-full bg-white/70" />
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
 export default function EmulatorPage() {
+  // null = home screen; otherwise the id of the app open inside the phone.
+  const [openApp, setOpenApp] = useState<AppId | null>(null);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
       {/* Phone frame */}
       <div className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl">
-        {/* Wallpaper: layered waves */}
-        <div className="absolute inset-0">
-          <svg viewBox="0 0 380 760" preserveAspectRatio="none" className="h-full w-full">
-            {/* base / top */}
-            <rect width="380" height="760" fill="#b23714" />
-            {/* orange */}
-            <path d="M0 250 C 120 210 240 300 380 250 L380 760 L0 760 Z" fill="#e8671b" />
-            {/* pink */}
-            <path d="M0 400 C 130 350 250 470 380 400 L380 760 L0 760 Z" fill="#d6246e" />
-            {/* maroon */}
-            <path d="M120 600 C 220 560 320 640 380 600 L380 760 L120 760 Z" fill="#8f1343" />
-            {/* purple */}
-            <path d="M0 680 C 120 630 250 720 380 670 L380 760 L0 760 Z" fill="#5b2bb0" />
-          </svg>
-        </div>
-
-        {/* Screen content */}
-        <div className="relative flex h-full flex-col">
-          <Notch />
-          {/* Top app grid */}
-          <div className="grid grid-cols-4 gap-x-4 gap-y-5 px-5 pt-4">
-            {apps.map((app) => (
-              <AppIcon key={app.name} app={app} />
-            ))}
+        {openApp === "forms" ? (
+          <div className="h-full w-full bg-white">
+            <FormApp onExit={() => setOpenApp(null)} />
           </div>
-
-          {/* iCATCH hint pill */}
-          <div className="mt-auto flex justify-center px-4">
-            <div className="rounded-full bg-white px-5 py-3 text-sm shadow-lg">
-              <span className="font-bold text-blue-600">iCATCH</span>{" "}
-              <span className="text-slate-700">Look at an app to open it</span>
-            </div>
+        ) : openApp === "uogBank" ? (
+          <div className="h-full w-full bg-white">
+            <PayNowFlow onExit={() => setOpenApp(null)} />
           </div>
-
-          {/* Page dots */}
-          <div className="mt-4 flex justify-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-white" />
-            <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-            <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-          </div>
-
-          {/* Dock */}
-          <div className="mx-3 mt-4 mb-2 flex items-center justify-around rounded-[2rem] bg-white/25 px-3 py-3 backdrop-blur-md">
-            {dock.map((item) => (
-              <DockIcon key={item.name} item={item} />
-            ))}
-          </div>
-
-          {/* Home indicator */}
-          <div className="mx-auto mb-2 h-1 w-32 rounded-full bg-white/70" />
-        </div>
+        ) : (
+          <HomeScreen onOpen={setOpenApp} />
+        )}
       </div>
     </div>
   );
