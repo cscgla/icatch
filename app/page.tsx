@@ -1,10 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import Image from "next/image";
+import { DailyTasks } from "@/components/daily-tasks";
 import {
   CalibrationGrid,
-  FeedPhone,
-  FormPhone,
   PayNowPhone,
   QuickChips,
   SafePayRing,
@@ -251,6 +250,7 @@ export default function Home() {
                   </div>
                 ))}
               </div>
+              <p>Data taken from data.gov.sg</p>
             </figure>
           </div>
         </section>
@@ -362,43 +362,11 @@ export default function Home() {
           </div>
         </section>
 
-        {/* More than payments */}
-        <section className="px-6 py-20 md:py-24">
-          <div className="mx-auto flex max-w-[1120px] flex-col gap-20">
-            <SectionHeading
-              eyebrow="DAILY TASKS"
-              title="More than payments"
-              desc="Fill in forms and keep up with family and friends, using the same steady gaze and the same large targets."
-            />
-
-            <div className="flex flex-wrap items-center gap-16">
-              <div className="min-w-0 flex-1 basis-[440px]">
-                <FormPhone />
-              </div>
-              <FeatureCopy
-                title="Fill in forms without typing"
-                desc="Look at a field to open it, then pick from large saved answers like your address or mobile number. Nothing is sent until you hold the final button."
-                href="/forms"
-                cta="Try a form"
-              />
-            </div>
-
-            <div className="flex flex-wrap-reverse items-center gap-16">
-              <FeatureCopy
-                title="Swipe through posts with your eyes"
-                desc="Look at the bottom edge for the next post and the top edge to go back, like a full-screen feed with no swiping. Like, comment and share with large buttons that fill as you look. Sending a comment still needs the longer hold."
-                href="/socialMedia"
-                cta="Try social media"
-              />
-              <div className="min-w-0 flex-1 basis-[440px]">
-                <FeedPhone />
-              </div>
-            </div>
-          </div>
-        </section>
+        {/* More than payments (pinned on large screens) */}
+        <DailyTasks />
 
         {/* Get started + audiences */}
-        <section className="px-6 pb-24">
+        <section className="px-6 pb-24 lg:pt-12">
           <div className="mx-auto flex max-w-[1200px] flex-col gap-6">
             <div className="flex flex-wrap items-stretch overflow-hidden rounded-[32px] border border-line bg-haze">
               <div className="flex min-w-0 flex-1 basis-[460px] flex-col items-start justify-center gap-[18px] p-8 sm:p-14">
