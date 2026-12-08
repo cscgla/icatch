@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Notch from "../emulator/notch";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -58,8 +59,7 @@ function GazeRing({
 const tiles = [
   {
     label: "Log In",
-    active: true,
-    progress: 0.7,
+    progress: 0,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <circle cx="8" cy="8" r="4" />
@@ -69,7 +69,7 @@ const tiles = [
   },
   {
     label: "Digital Token",
-    progress: 0.05,
+    progress: 0,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <rect x="6" y="3" width="12" height="18" rx="2" />
@@ -79,7 +79,8 @@ const tiles = [
   },
   {
     label: "PayNow",
-    progress: 0.05,
+    progress: 0.7,
+    active: true,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 9h12l-3-3M20 15H8l3 3" />
@@ -88,7 +89,7 @@ const tiles = [
   },
   {
     label: "Overseas Transfer",
-    progress: 0.05,
+    progress: 0,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <circle cx="12" cy="12" r="9" />
@@ -98,7 +99,7 @@ const tiles = [
   },
   {
     label: "Scan & Pay",
-    progress: 0.05,
+    progress: 0,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3" />
@@ -108,7 +109,7 @@ const tiles = [
   },
   {
     label: "Apply & More Services",
-    progress: 0.05,
+    progress: 0,
     icon: (
       <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M5 4h9l4 4v12H5z" />
@@ -130,12 +131,6 @@ function PhoneScreen() {
           <span className="absolute -right-1 -top-1 rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">
             76
           </span>
-        </div>
-        <div className="flex items-center gap-2 font-bold">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs text-white">
-            C
-          </span>
-          iCATCH
         </div>
         <svg viewBox="0 0 24 24" className="h-6 w-6 text-slate-800" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H8l-4 4V5Z" />
@@ -178,9 +173,8 @@ function PhoneScreen() {
           {tiles.map((t) => (
             <div
               key={t.label}
-              className={`relative flex h-24 flex-col items-center justify-center gap-2 rounded-2xl border px-2 text-center ${
-                t.active ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200"
-              }`}
+              className={`relative flex h-24 flex-col items-center justify-center gap-2 rounded-2xl border px-2 text-center ${t.active ? "border-blue-600 ring-1 ring-blue-600" : "border-slate-200"
+                }`}
             >
               <span className="absolute right-2 top-2">
                 <GazeRing size={18} progress={t.progress ?? 0} />
@@ -190,6 +184,16 @@ function PhoneScreen() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Back button pinned to the bottom */}
+      <div className="border-t border-slate-100 p-3">
+        <section
+          className="flex h-12 w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white text-base font-bold text-slate-900 hover:bg-slate-50"
+        >
+          <GazeRing size={22} progress={0} />
+          Back
+        </section>
       </div>
     </div>
   );
@@ -221,9 +225,8 @@ export default function PayNowPage() {
             {steps.map((s) => (
               <li key={s.n} className="flex gap-4">
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-                    s.n === 1 ? "bg-blue-600 text-white" : "border border-slate-300 text-slate-500"
-                  }`}
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${s.n === 1 ? "bg-blue-600 text-white" : "border border-slate-300 text-slate-500"
+                    }`}
                 >
                   {s.n}
                 </span>
@@ -239,6 +242,7 @@ export default function PayNowPage() {
         {/* Center: phone */}
         <section className="flex justify-center">
           <div className="h-[680px] w-[340px] overflow-hidden rounded-[2.75rem] border-[6px] border-[#0f1f3d] bg-white shadow-2xl">
+            <Notch />
             <div className="h-full overflow-y-auto">
               <PhoneScreen />
             </div>
@@ -287,16 +291,6 @@ export default function PayNowPage() {
                 <GazeRing progress={1} /> Full ring: selected
               </li>
             </ul>
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-3">
-            <button className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Restart
-            </button>
-            <button className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Exit demo
-            </button>
           </div>
         </section>
       </main>
