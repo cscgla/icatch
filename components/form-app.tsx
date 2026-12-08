@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import GazeRing from "./gaze-ring";
+import Notch from "@/app/emulator/notch";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -52,7 +53,7 @@ const HOLD_MS = 1500;
 /* Hold-to-continue timer                                              */
 /* ------------------------------------------------------------------ */
 
-function useHold(onComplete: () => void, enabled: boolean) {
+function useHold(onComplete: () => void, enabled: boolean, holdMs: number = HOLD_MS) {
   const [progress, setProgress] = useState(0);
   const raf = useRef<number | null>(null);
 
@@ -66,7 +67,7 @@ function useHold(onComplete: () => void, enabled: boolean) {
     if (!enabled || raf.current !== null) return;
     const start = performance.now();
     const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / HOLD_MS);
+      const p = Math.min(1, (now - start) / holdMs);
       if (p >= 1) {
         raf.current = null;
         setProgress(0);
@@ -77,7 +78,7 @@ function useHold(onComplete: () => void, enabled: boolean) {
       raf.current = requestAnimationFrame(tick);
     };
     raf.current = requestAnimationFrame(tick);
-  }, [enabled, onComplete]);
+  }, [enabled, holdMs, onComplete]);
 
   useEffect(
     () => () => {
@@ -104,21 +105,43 @@ function RadioOption({
   checked: boolean;
   onSelect: () => void;
 }) {
+  // Hover/focus fills the ring; completing the dwell selects this option.
+  // Disabled once already checked so it doesn't keep re-firing.
+  const { progress, begin, cancel } = useHold(onSelect, !checked);
+
   return (
     <label
-      className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold leading-snug text-[#0B1F4B] ${
-        checked ? "border-2 border-[#1F4FD8]" : "border border-[#C9D3EA] hover:border-[#1F4FD8]/60"
-      }`}
-    >
-      <input type="radio" name={name} checked={checked} onChange={onSelect} className="sr-only" />
-      <span
-        aria-hidden
-        className={`flex h-5 w-5 flex-none items-center justify-center rounded-full border-2 ${
-          checked ? "border-[#1F4FD8]" : "border-[#4B5563]"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold leading-snug text-[#0B1F4B] ${checked ? "border-2 border-[#1F4FD8]" : "border border-[#C9D3EA] hover:border-[#1F4FD8]/60"
         }`}
-      >
-        {checked && <span className="h-2.5 w-2.5 rounded-full bg-[#1F4FD8]" />}
-      </span>
+    >
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onSelect}
+        onFocus={begin}
+        onBlur={cancel}
+        className="sr-only"
+      />
+      {/* Radio dot, or filling ring while hovering an unchecked option */}
+      {checked ? (
+        <span
+          aria-hidden
+          className="flex h-5 w-5 flex-none items-center justify-center rounded-full border-2 border-[#1F4FD8]"
+        >
+          <span className="h-2.5 w-2.5 rounded-full bg-[#1F4FD8]" />
+        </span>
+      ) : progress > 0 ? (
+        <GazeRing size={20} progress={progress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} className="flex-none" />
+      ) : (
+        <span
+          aria-hidden
+          className="flex h-5 w-5 flex-none items-center justify-center rounded-full border-2 border-[#4B5563]"
+        />
+      )}
       {label}
     </label>
   );
@@ -147,9 +170,8 @@ function QuestionCard({
   return (
     <div
       ref={cardRef}
-      className={`rounded-2xl p-3 ${
-        active ? "border-2 border-[#1F4FD8] bg-[#EAF0FF]" : "border border-[#C9D3EA] bg-white"
-      }`}
+      className={`rounded-2xl p-3 ${active ? "border-2 border-[#1F4FD8] bg-[#EAF0FF]" : "border border-[#C9D3EA] bg-white"
+        }`}
     >
       <label htmlFor={active && isCustom ? inputId : undefined} className="block text-[13px] font-bold text-[#0B1F4B]">
         {q.label} <span className="text-[#B42318]">*</span>
@@ -157,9 +179,8 @@ function QuestionCard({
 
       {/* Answer line */}
       <div
-        className={`mt-2 flex items-center justify-between gap-2 border-b-2 pb-1.5 text-sm ${
-          active ? "border-[#1F4FD8]" : "border-[#4B5563]"
-        }`}
+        className={`mt-2 flex items-center justify-between gap-2 border-b-2 pb-1.5 text-sm ${active ? "border-[#1F4FD8]" : "border-[#4B5563]"
+          }`}
       >
         {active && isCustom ? (
           <input
@@ -203,6 +224,50 @@ function QuestionCard({
         </div>
       )}
     </div>
+  );
+}
+
+/** Back button that activates on hover-dwell (and on click). */
+function BackButton({ onBack }: { onBack: () => void }) {
+  const { progress, begin, cancel } = useHold(onBack, true);
+  return (
+    <button
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onBack();
+      }}
+      className="flex h-12 w-20 flex-none items-center justify-center gap-1.5 rounded-xl border border-[#C9D3EA] bg-white text-sm font-bold hover:bg-[#EAF0FF]"
+    >
+      <GazeRing size={18} progress={progress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} />
+      Back
+    </button>
+  );
+}
+
+/** Submitted-screen "Done" button: activates on hover-dwell (and on click). */
+function DoneButton({ onDone }: { onDone: () => void }) {
+  const { progress, begin, cancel } = useHold(onDone, true);
+  return (
+    <button
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onDone();
+      }}
+      className="m-4 flex h-12 touch-none select-none items-center justify-center gap-2 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white transition-transform duration-200 hover:scale-105"
+    >
+      <GazeRing size={20} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
+      Done
+    </button>
   );
 }
 
@@ -251,9 +316,14 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
 
   if (submitted) {
     return (
-      <div className="flex h-full flex-col bg-[#F4F7FF] p-3 text-[#0B1F4B]">
-        <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <GazeRing size={56} progress={1} color="#1F4FD8" track="#C9D3EA" strokeWidth={4} />
+      <div className="flex h-full flex-col bg-[#F4F7FF] text-[#0B1F4B]">
+        <Notch />
+        <div className="flex flex-1 flex-col items-center justify-center text-center p-4">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-green-600">
+            <svg viewBox="0 0 24 24" className="h-7 w-7 text-green-600" fill="none" stroke="currentColor" strokeWidth={3}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="m5 13 4 4L19 7" />
+            </svg>
+          </span>
           <h2 className="mt-4 text-xl font-bold">Details updated</h2>
           <p className="mt-1 text-sm text-[#4B5563]">Your form has been submitted.</p>
           <dl className="mt-5 w-full space-y-2 rounded-2xl border border-[#C9D3EA] bg-white p-3 text-left text-sm">
@@ -265,18 +335,14 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
             ))}
           </dl>
         </div>
-        <button
-          onClick={onExit}
-          className="h-12 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white hover:bg-[#0B1F4B]/90"
-        >
-          Done
-        </button>
+        <DoneButton onDone={onExit} />
       </div>
     );
   }
 
   return (
     <div className="flex h-full flex-col bg-[#F4F7FF] text-[#0B1F4B]">
+      <Notch />
       {/* Scrollable form */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
         {/* Header card */}
@@ -315,33 +381,28 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
           Question {step + 1} of {questions.length}
         </div>
         <div className="mt-2.5 flex gap-2">
-          <button
-            onClick={back}
-            className="h-12 w-20 flex-none rounded-xl border border-[#C9D3EA] bg-white text-sm font-bold hover:bg-[#EAF0FF]"
-          >
-            Back
-          </button>
+          <BackButton onBack={back} />
           <button
             disabled={!valid}
-            onPointerDown={begin}
-            onPointerUp={cancel}
+            onPointerEnter={() => {
+              if (valid) begin();
+            }}
             onPointerLeave={cancel}
             onPointerCancel={cancel}
-            onKeyDown={(e) => {
-              if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-                e.preventDefault();
-                begin();
-              }
-            }}
-            onKeyUp={(e) => {
-              if (e.key === " " || e.key === "Enter") cancel();
+            onFocus={() => {
+              if (valid) begin();
             }}
             onBlur={cancel}
+            onClick={() => {
+              if (!valid) return;
+              cancel();
+              advance();
+            }}
             onContextMenu={(e) => e.preventDefault()}
-            className="flex h-12 flex-1 touch-none select-none items-center justify-center gap-2 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-12 flex-1 touch-none select-none items-center justify-center gap-2 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white transition-transform duration-200 enabled:hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <GazeRing size={20} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
-            {last ? "Hold to submit" : "Hold to continue"}
+            {last ? "Look to submit" : "Look to continue"}
           </button>
         </div>
       </div>
