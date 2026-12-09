@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Third-party drop-in maintained by another engineer (read-only here).
     "gazectl/**",
+    // Copied at build time by gazectl:assets (MediaPipe wasm loaders, the tracker worker):
+    // generated third-party code, not ours to lint. Gitignored.
+    "public/gazectl/**",
   ]),
 ]);
 
