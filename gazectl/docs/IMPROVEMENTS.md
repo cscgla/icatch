@@ -102,3 +102,16 @@ A browser test (`web/e2e`) covers each kept feature.
 
 The desktop's `tests/test_extension.py` also failed before this round's changes (checked
 with the changes stashed); it is not caused by them.
+
+## Round 7: items 26–29 (web SDK)
+
+| item | measured | result |
+|---|---|---|
+| 26 First-run tutorial: after the first calibration, accuracy as a plain grade (Good < 80 px, OK < 140 px, else "Poor: recalibrate"), then a 3-target practice with the score and a Recalibrate tile if needed; also in the menu as Practice | browser test + axe | kept |
+| 27 Caregiver view in the toggle: use per day (selections, minutes, help calls, 30 days) and accuracy at each calibration, all on the device. Settings code ("GZ1-…") copied on the caregiver's device and pasted on the user's: set-up from afar with no server | browser test (code moves dwell + options between two browser profiles) + axe | kept |
+| 28 "Call for help" menu tile: Confirm first, then a full-screen alert, "I need help" spoken every 4 s for 2 min, and an `emergency` event for the site to notify someone its own way. The SDK itself calls nothing | browser test + axe | kept |
+| 29 Fatigue: `FatigueMonitor` learns the user's own fixation jitter and blink rate over the first 2 min; tired = jitter 1.35x baseline or blinks 2x baseline. While tired, selecting is 0.3 s slower (not saved) and a break is suggested | `tools/sim.mjs fatigue`, 30 min sessions, 6 seeds, eyes tiring from minute 10 to 1.8x jitter by 15: detected at 13.2 min; no false alarm in 30 fresh minutes. Accidental selections while tired 8.3 → 7.1 /min (−15%), at 1.70 → 2.00 s per intended click. Milder tiring (1.4x): detected at 15.7 min, 8.8 → 7.7 /min | kept (fewer accidental clicks is worth 0.3 s while tired); `fatigue: false` turns it off |
+
+Also from the CI run: GazeCtl's own tiles (Menu, Pause, arrows) now win over page
+buttons underneath them. On Linux fonts, the demo's settings button sat under the Menu
+tile, and looking at Menu clicked it.

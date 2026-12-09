@@ -31,6 +31,12 @@ export interface GazeOptions {
   /** Where opt-in anonymous accuracy numbers go. Nothing is sent unless this is set AND the
    *  user ticked "Share anonymous accuracy numbers" (off by default). See docs/PRIVACY.md. */
   metricsUrl?: string | null;
+  /** Tired eyes: selection slows by 0.3 s and a break is suggested (default true). */
+  fatigue?: boolean;
+  /** "Call for help" tile in the gaze menu (default true). */
+  emergency?: boolean;
+  /** After the first calibration: accuracy grade and a 3-target practice (default true). */
+  tutorial?: boolean;
 }
 export interface GazeCtlApi {
   readonly state: GazeState;
@@ -52,8 +58,20 @@ export interface GazeCtlApi {
   on(e: "state", f: (s: StateEvent) => void): () => void;
   on(e: "gaze", f: (g: { x: number; y: number; fixation: boolean } | null) => void): () => void;
   on(e: "select", f: (s: { element: Element; label: string }) => void): () => void;
+  /** The user chose "Call for help" (and confirmed). Notify a caregiver your own way. */
+  on(e: "emergency", f: (e: { time: number }) => void): () => void;
+  /** Shows the help alert (as if chosen from the menu). */
+  emergency(): void;
+  /** Accuracy grade and a 3-target practice (also in the menu as Practice). */
+  practice(): void;
 }
 export const GazeCtl: GazeCtlApi;
+/** Caregiver view data, kept on this device: use per day and accuracy per calibration. */
+export function stats(): { days: Record<string, { selections: number; minutes: number; help: number }>; cal: Array<{ t: number; px: number }> };
+/** Settings as a short code ("GZ1-…") a caregiver can send by any messenger. */
+export function exportSettings(): string;
+/** Applies a code from exportSettings(); returns the setting names applied. */
+export function importSettings(code: string): string[];
 /** This package's version. */
 export const VERSION: string;
 /** [eye movement, what happens] rows, as shown on the Controls page. */

@@ -135,3 +135,18 @@ it("homography maps the 4 corners", () => {
   const [x, y, w] = [0, 1, 2].map((r) => H[r][0] * 400 + H[r][1] * 310 + H[r][2]);
   expect(Math.hypot(x / w - 512, y / w - 512)).toBeLessThan(1e-6);
 });
+
+describe("FatigueMonitor", () => {
+  it("learns the baseline, flags shakier fixations, and recovers", async () => {
+    const { FatigueMonitor } = await import("../src/core.js");
+    const m = new FatigueMonitor({ baseS: 20 });
+    let s = 1; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32) - 0.5;
+    const run = (sec, jit, t0) => { let changed = 0; for (let t = t0; t < t0 + sec; t += 1 / 30) changed += m.push(500 + rnd() * jit, 300 + rnd() * jit, t, true); return changed; };
+    run(60, 20, 0);
+    expect(m.tired).toBe(false);
+    run(90, 34, 60);                 // 1.7x jitter
+    expect(m.tired).toBe(true);
+    run(120, 20, 150);
+    expect(m.tired).toBe(false);
+  });
+});

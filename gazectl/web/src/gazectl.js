@@ -7,16 +7,18 @@
 //
 // Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
 // local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
-import { t, t as tr, setLang, getLang } from "./i18n.js";
+import { t, t as tr, t as t_, setLang, getLang } from "./i18n.js";
 import { report } from "./metrics.js";
+import * as care from "./caregiver.js";
 
 // Users who asked their system for less motion get instant scrolls instead of smooth ones.
 const smooth = () => (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 import { Predictor, KEY_GROUPS, ReadingScroller, crowded } from "./parity.js";
-import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median } from "./core.js";
+import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median, FatigueMonitor } from "./core.js";
 
 const CANCELLED = new Error("cancelled");
 export const VERSION = "0.7.0";
+export { stats, exportSettings, importSettings } from "./caregiver.js";
 const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source", LEARN = "gazectl.learned";
 // The eye model runs at most 10 times a second: the desktop measured no accuracy loss
 // against every frame, and it keeps a laptop's fan quiet.
@@ -46,6 +48,9 @@ const DEFAULTS = {
   speak: false,                 // say what was selected (speechSynthesis)
   worker: true,                 // run the tracker in a Web Worker (falls back to this thread)
   workerPath: "/gazectl/gazectl-worker.js",
+  fatigue: true,
+  emergency: true,
+  tutorial: true,               // after the first calibration: accuracy grade + a 3-target practice              // "Call for help" menu tile: loud alert on screen + speech, and an "emergency" event                // tired eyes: slower selection + suggest a break (core.js FatigueMonitor)
   metricsUrl: null,             // opt-in anonymous accuracy numbers (src/metrics.js); also needs the user's consent
   lang: null,                   // "en" | "zh" | "ms" | "ta"; default: the page's <html lang>, else the browser's
 };
@@ -84,7 +89,9 @@ export function collectTargets(root = document) {
     if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
     const cx = Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), cy = Math.min(vh - 1, Math.max(0, r.top + r.height / 2));
     const top = document.elementFromPoint(cx, cy);
-    if (top && top !== el && !el.contains(top) && !top.contains(el) && !top.closest("[data-gazectl-ui]")) continue;   // hidden under a modal
+    // hidden under a modal, or under GazeCtl's own tiles (Pause, Menu, scroll arrows): there
+    // our tile must win, or looking at Menu could click the page button beneath it instead
+    if (top && top !== el && !el.contains(top) && !top.contains(el)) continue;
     const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
     // data-gaze-risky marks an action the word list misses (e.g. "Transfer"); ="false" opts out
     const mark = el.getAttribute("data-gaze-risky");
@@ -133,7 +140,13 @@ class GazeCtlImpl extends Emitter {
   get preferred() { try { return localStorage.getItem(PREF) === "1"; } catch { return false; } }
   get calibration() { return this.cal; }
 
-  _set(s, detail) { this.state = s; this.emit("state", { state: s, source: this.source, ...detail }); }
+  _set(s, detail) {
+    this.state = s;
+    // minutes of use, for the caregiver view (only counted while eye control is on)
+    if (s === "on" && !this._minT) this._minT = setInterval(() => this.state === "on" && care.count("minutes"), 60000);
+    if (s === "off" || s === "error") { clearInterval(this._minT); this._minT = null; }
+    this.emit("state", { state: s, source: this.source, ...detail });
+  }
 
   /** Throws when disable() (or a newer enable()) ran while we awaited: every await in the
    *  start-up checks this, so a user who turns it off during start-up never ends up with
@@ -159,7 +172,7 @@ class GazeCtlImpl extends Emitter {
       if (src === "camera") await this._startCamera(gen);
       this._check(gen);
       try { localStorage.setItem(PREF, "1"); localStorage.setItem(SRC, src); } catch {}
-      this._scan = setInterval(() => { this.targets = collectTargets(); }, 500);
+      this._scan = setInterval(() => { if (!this.menuEl) this.targets = collectTargets(); }, 500);   // a panel covers the page: keep the last scan
       this.targets = collectTargets();
       if (src === "camera" && !this.cal) await this.calibrate();
       else this._set("on");
@@ -360,7 +373,11 @@ class GazeCtlImpl extends Emitter {
     if (!f) { this.lastFeat = null; if (this.state === "on") this.emit("gaze", null); this._gaze(null, t, false); return; }
     this.lastFeat = f;
     if (this.state === "calibrating" || !this.cal) return;
-    if (this.cal.earOpen && f.ear < this.cal.earOpen * 0.65) return;   // blink: hold the cursor
+    if (this.cal.earOpen && f.ear < this.cal.earOpen * 0.65) {   // blink: hold the cursor
+      if (!this._inBlink) this.fatigue?.blink(t);
+      this._inBlink = true; return;
+    }
+    this._inBlink = false;
     const raw = this.cal.predict(f);
     if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return;   // eye model not ready yet
     if (this.oc.tick(t)) { this.head.refit(this.oc); this._saveLearned(); }
@@ -369,7 +386,62 @@ class GazeCtlImpl extends Emitter {
     this.raws.push({ t, raw, hid: f.hid }); while (this.raws.length && t - this.raws[0].t > 3) this.raws.shift();
     const m = this.med.push(p.x, p.y);
     const c = this.fix.update(m.x, m.y, t);
+    this._tired(p, t, this.fix.fixating);
     this._gaze(c, t, this.fix.fixating);
+  }
+
+  /** Tired eyes (FatigueMonitor: shakier fixations, more blinks): selection slows by 0.3 s
+   *  and a break is suggested; back to normal when the eyes recover. Measured with
+   *  tools/sim.mjs fatigue: accidental selections while tired 8.3 -> 7.1 /min, at +0.3 s
+   *  per click (docs/IMPROVEMENTS.md). */
+  _tired(raw, t, fixating) {
+    if (!this.opts.fatigue || this.state !== "on") return;
+    this.fatigue ||= new FatigueMonitor();
+    if (!this.fatigue.push(raw.x, raw.y, t, fixating)) return;
+    // not saved: the user's own dwell setting is unchanged; this is for this tired spell only
+    if (this.fatigue.tired) { this._fatigueSlow = 0.3; this.dwell.dwellS += 0.3; this._toast(t_("Your eyes may be tired. Selecting is slower now. Look at Pause to take a break.")); }
+    else if (this._fatigueSlow) { this.dwell.dwellS -= this._fatigueSlow; this._fatigueSlow = 0; this._toast(t_("Selection speed is back to normal.")); }
+  }
+
+  /** Call for help: a full-screen alert and "I need help" spoken out loud (for people in
+   *  the room, even with spoken feedback off), and an "emergency" event so the site can
+   *  notify a caregiver its own way. GazeCtl itself sends nothing over the network.
+   *  The alert closes when the user looks at "I'm OK" (or with a click / Esc). */
+  emergency() {
+    this.emit("emergency", { time: Date.now() }); care.count("help");
+    const say = () => { if (typeof speechSynthesis !== "undefined") { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t_("I need help")); u.volume = 1; speechSynthesis.speak(u); } };
+    say(); clearInterval(this._sosT); this._sosT = setInterval(say, 4000);
+    this.openPanel("I need help", [[{ label: "I'm OK", run: () => clearInterval(this._sosT) }]], { cls: "gz-sos" });
+    setTimeout(() => clearInterval(this._sosT), 120000);   // speech stops after 2 min; the alert stays
+  }
+
+  /** First-run tutorial and the menu's Practice: the accuracy as a plain grade, then three
+   *  look-and-hold targets, then the result with what to do next. */
+  practice({ intro = false } = {}) {
+    const px = this.cal?.cvPx;
+    const grade = px == null ? null : px < 80 ? "Good" : px < 140 ? "OK" : "Poor";
+    const head = grade ? `${t_("Accuracy")}: ${t_(grade)} (~${Math.round(px)} px)` : "";
+    const words = ["Sun", "Tree", "Boat"].map(t_), order = [1, 2, 0];
+    let k = 0, right = 0; const t0 = performance.now();
+    const step = () => {
+      if (k === order.length) {
+        const secs = ((performance.now() - t0) / 1000 / order.length).toFixed(1);
+        const tips = right < 3 || grade === "Poor" ? [{ label: "Recalibrate", run: () => this.calibrate() }] : [];
+        return this.openPanel(`${t_("Practice done")}: ${right} / 3, ${secs} s`, [[...tips, { label: "Done" }]], { header: head });
+      }
+      const want = words[order[k]];
+      this.openPanel(`${t_("Look at")} ${want}`, [words.map((w) => ({ label: w, keep: true, run: () => { if (w === want) right++; k++; step(); } }))],
+        { header: intro && k === 0 ? `${head} · ${t_("Look at a tile and hold until it is selected.")}` : head });
+    };
+    step();
+  }
+
+  /** A short visible message (also spoken / announced), gone after 6 s. Not a gaze target. */
+  _toast(text) {
+    this._say(text);
+    if (!this.toastEl) return;
+    this.toastEl.textContent = text; this.toastEl.hidden = false;
+    clearTimeout(this._toastT); this._toastT = setTimeout(() => this.toastEl && (this.toastEl.hidden = true), 6000);
   }
 
   /** Run the eye model on the current frame, at most EYE_HZ, never two at once (the
@@ -457,6 +529,7 @@ class GazeCtlImpl extends Emitter {
   }
 
   _select(t) {
+    if (!String(t.id).startsWith("gz:")) care.count("selections");
     if (t.id === "gz:pause") return this.pause();
     if (t.id === "gz:resume") return this.resume();
     if (t.id === "gz:up" || t.id === "gz:down") return this.scroll(t.id === "gz:up" ? -1 : 1);
@@ -491,11 +564,11 @@ class GazeCtlImpl extends Emitter {
 
   /** A panel of big gaze tiles over the page (menu, pickers, confirm, keyboard).
    *  rows: [[{label, run, keep, cls}]]; a tile without run just closes the panel. */
-  openPanel(title, rows, { header = "", page = "panel" } = {}) {
+  openPanel(title, rows, { header = "", page = "panel", cls = "" } = {}) {
     if (!this.ui) return;
     this.closeMenu();
     const m = (this.menuEl = document.createElement("div"));
-    m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title);
+    m.className = "gz-menu " + cls; m.setAttribute("role", cls === "gz-sos" ? "alertdialog" : "dialog"); m.setAttribute("aria-label", title);
     this.menu = rows.flat().map((it) => ({ run: () => {}, ...it }));
     let i = 0;
     const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -551,6 +624,7 @@ class GazeCtlImpl extends Emitter {
   menuItems() {
     const se = document.scrollingElement, only = this.opts.menu;
     return [
+<<<<<<< HEAD
       ["back", "Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
       ["reading", this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
       ["forward", "Forward", () => history.forward()],
@@ -566,6 +640,24 @@ class GazeCtlImpl extends Emitter {
       ["close", "Close menu", () => {}],
     ].filter((i) => !i[3] && (!only || only.includes(i[0])))
       .map(([id, label, run, , keep, suffix]) => ({ id, label, run, keep, suffix }));
+=======
+      ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
+      [this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
+      ["Forward", () => history.forward()],
+      ["Top of page", () => se.scrollTo({ top: 0, behavior: smooth() })],
+      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: smooth() })],
+      [this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
+      ["Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
+      ["Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
+      ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
+      ["Practice", () => this.practice(), false, true],
+      ["Controls", () => this.openMenu("controls"), false, true],
+      ["Call for help", () => this.openPanel("Call for help?", [[{ label: `${t_("Confirm")}: ${t_("Call for help")}`, run: () => this.emergency() }, { label: "Cancel" }]]), !this.opts.emergency, true],
+      ["Pause eye control", () => this.pause()],
+      ["Turn eye control off", () => this.disable()],
+      ["Close menu", () => {}],
+    ].filter((i) => !i[2]).map(([label, run, , keep, suffix]) => ({ label, run, keep, suffix }));
+>>>>>>> a1cc65d35792ace700c436ad000a842162f381b6
   }
 
   /** Reading mode (desktop #11, sim: 15.4 s of not-reading per 120 lines -> 0): the page
@@ -658,14 +750,17 @@ class GazeCtlImpl extends Emitter {
     layer.remove(); this.calLayer = null;
     if (this.state !== "calibrating") return;
     try {
+      const firstTime = !localStorage.getItem(CAL);
       this.cal = Calibration.fit(samples);
       localStorage.setItem(CAL, JSON.stringify(this.cal));
+      if (firstTime && this.opts.tutorial) setTimeout(() => this.state === "on" && this.practice({ intro: true }), 300);
       // the personal head starts from 8 frames per dot, as measured (desktop personal.py)
       const per = {}; for (const s of samples) if (s.f.hid) (per[s.x + "," + s.y] ||= []).push(s);
       this._loadLearned();
       this.head.setCalibration(Object.values(per).flatMap((a) => a.slice(-8)).map((s) => ({ h: s.f.hid, raw: this.cal.predict(s.f), t: { x: s.x, y: s.y } })));
       this._saveLearned();
       this._set("on", { accuracyPx: Math.round(this.cal.cvPx) });
+      care.calibrated(this.cal.cvPx);
       report(this.opts.metricsUrl, { sdk: VERSION, source: this.source, model: this.cal.model, eyeModel: samples.some((s) => s.f.hid),
         accuracyPx: this.cal.cvPx, screenW: innerWidth, screenH: innerHeight, dwellS: this.dwell?.dwellS,
         learnedClicks: this.head?.picks?.length ?? 0, lang: getLang() });
@@ -682,22 +777,23 @@ class GazeCtlImpl extends Emitter {
     ui.dataset.gazectlUi = "";
     ui.innerHTML = `
       <div class="gz-cursor" aria-hidden="true"></div>
-      <button class="gz-pause" type="button">${t("Pause eye control")}</button>
-      <button class="gz-menubtn" type="button" aria-haspopup="dialog">${t("☰ Menu")}</button>
+      <div class="gz-top"><button class="gz-menubtn" type="button" aria-haspopup="dialog">${t("☰ Menu")}</button><button class="gz-pause" type="button">${t("Pause eye control")}</button></div>
       <div class="gz-strip"><button class="gz-up" type="button" aria-label="${t("Scroll up")}">▲</button><button class="gz-down" type="button" aria-label="${t("Scroll down")}">▼</button></div>
       <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
+      <div class="gz-toast" hidden></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
           background:conic-gradient(#00e676 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
-        [data-gazectl-ui] .gz-pause{position:fixed;top:12px;right:12px;z-index:2147483645;min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
+        [data-gazectl-ui] .gz-top{position:fixed;top:12px;right:12px;z-index:2147483645;display:flex;gap:20px}
+        [data-gazectl-ui] .gz-pause{min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-pause.gz-paused{background:#7a4a00}
         [data-gazectl-ui] .gz-pause:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
-        [data-gazectl-ui] .gz-menubtn{position:fixed;top:12px;right:212px;z-index:2147483645;min-width:150px;min-height:96px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-menubtn{min-width:150px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-menu{position:fixed;inset:0;z-index:2147483646;background:rgba(8,12,24,.95);color:#fff;font:18px/1.4 system-ui;padding:24px 32px;overflow:auto}
         [data-gazectl-ui] .gz-menu h2{margin:0 0 16px;font-size:30px}
         [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
-        [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-tiles button{min-height:clamp(64px,13vh,120px);border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 clamp(18px,3.2vh,24px) system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
         [data-gazectl-ui] .gz-typed{font:600 28px system-ui;background:#fff;color:#111;padding:10px 16px;border-radius:10px;margin:0 0 8px}
         [data-gazectl-ui] .gz-tiles button.gz-pred{background:#2b5a3a}
@@ -709,7 +805,10 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-strip button:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
         .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
-        [data-gazectl-ui].gz-rtl .gz-pause{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menubtn{right:auto;left:212px}
+        [data-gazectl-ui] .gz-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483645;max-width:min(90vw,40em);padding:14px 20px;border-radius:14px;background:#1d2b4f;color:#fff;font:600 20px/1.35 system-ui;pointer-events:none;box-shadow:0 4px 20px #0006}
+        [data-gazectl-ui] .gz-toast[hidden]{display:none}
+        [data-gazectl-ui] .gz-menu.gz-sos{background:#b00020} [data-gazectl-ui] .gz-sos h2{font-size:64px;text-align:center;margin:12vh 0 6vh}
+        [data-gazectl-ui].gz-rtl .gz-top{right:auto;left:12px;flex-direction:row-reverse}
         [data-gazectl-ui].gz-rtl .gz-strip{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menu{direction:rtl} [data-gazectl-ui].gz-rtl .gz-menu th,[data-gazectl-ui].gz-rtl .gz-menu td{text-align:right}
         [data-gazectl-ui].gz-docked,[data-gazectl-ui].gz-docked .gz-strip{display:contents}
         [data-gazectl-ui].gz-docked .gz-pause,[data-gazectl-ui].gz-docked .gz-menubtn,[data-gazectl-ui].gz-docked .gz-strip button{position:static;transform:none;min-width:0;min-height:0;width:100%;height:100%;padding:8px;font-size:18px}
@@ -724,6 +823,7 @@ class GazeCtlImpl extends Emitter {
     this.cursor = ui.querySelector(".gz-cursor");
     this.pauseEl = ui.querySelector(".gz-pause");
     this.live = ui.querySelector(".gz-live");
+    this.toastEl = ui.querySelector(".gz-toast");
     this.pauseEl.onclick = () => (this.state === "paused" ? this.resume() : this.pause());
     this.menuBtn = ui.querySelector(".gz-menubtn");
     this.menuBtn.onclick = () => this.openMenu();
@@ -775,7 +875,12 @@ class GazeCtlImpl extends Emitter {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
+<<<<<<< HEAD
     this._offState?.(); this.ui?.remove(); this.dock?.remove(); this.dock = null; this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
+=======
+    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = this.toastEl = null;
+    this.fatigue = null; this._fatigueSlow = 0;   // a new session gets a new baseline
+>>>>>>> a1cc65d35792ace700c436ad000a842162f381b6
     this.menuEl = null; this.menu = null;
     this.calLayer?.remove(); this.calLayer = null;
     this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;

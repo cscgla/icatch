@@ -153,8 +153,12 @@ test("menu by gaze: open it, End of page, Controls page, Back", async ({ page })
   await page.getByRole("button", { name: "Close" }).click();
   const menu = page.getByRole("dialog", { name: "Eye control menu" });
 
+  await expect(page.getByRole("button", { name: "☰ Menu" })).toBeInViewport();
   await lookAt(page, page.getByRole("button", { name: "☰ Menu" }));
-  await expect(menu).toBeVisible({ timeout: 4000 });
+  // where the SDK thinks the gaze is, if this fails (CI debugging)
+  page.on("console", (m) => m.text().startsWith("gz:") && console.log(m.text()));
+  await page.evaluate(() => GazeCtl.on("gaze", (g) => g && !window.__gzl && ((window.__gzl = 1), console.log("gz: gaze", JSON.stringify(g), innerWidth, innerHeight, screenX, screenY, outerWidth, outerHeight))));
+  await expect(menu).toBeVisible({ timeout: 8000 });   // CI runners are slower than a laptop
   await lookAt(page, menu.getByRole("button", { name: "End of page" }));
   await expect(menu).toBeHidden({ timeout: 4000 });
   await expect.poll(() => page.evaluate(() => scrollY), { timeout: 4000 }).toBeGreaterThan(3000);
@@ -262,8 +266,9 @@ test("caregiver options: checkboxes saved and applied", async ({ page }) => {
   await openSettings(page);
   const t = page.locator("gazectl-toggle");
   await t.locator("summary", { hasText: "Options" }).click();
-  await t.getByLabel("Speak what is selected").check({ force: true });   // inside a scrolling settings panel
-  await t.getByLabel("Ask before Pay, Send, Delete…").uncheck({ force: true });
+  // inside a scrolling settings panel: on some window sizes it is below the fold, so click it directly
+  await t.getByLabel("Speak what is selected").evaluate((el) => el.click());
+  await t.getByLabel("Ask before Pay, Send, Delete…").evaluate((el) => el.click());
   expect(await page.evaluate(() => [GazeCtl.opts.speak, GazeCtl.opts.confirmRisky, localStorage.getItem("gazectl.opt.speak")])).toEqual([true, false, "1"]);
 });
 

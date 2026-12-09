@@ -4,6 +4,7 @@
 // ways back out. Operable by mouse, keyboard and - once on - by gaze itself.
 import { GazeCtl, CONTROLS } from "./gazectl.js";
 import { t, setLang } from "./i18n.js";
+import { stats, exportSettings, importSettings } from "./caregiver.js";
 
 const STATUS = {
   off: "Off",
@@ -28,6 +29,15 @@ const Base = typeof HTMLElement === "undefined" ? class {} : HTMLElement;
 
 export class GazeCtlToggle extends Base {
   static get observedAttributes() { return ["source", "dwell"]; }
+
+  /** Last 7 days of use and the accuracy at each recent calibration. */
+  _usage() {
+    const s = stats(), days = Object.keys(s.days).sort().slice(-7).reverse(), u = this.shadowRoot.getElementById("usage");
+    const rows = days.map((d) => `<tr><th scope="row">${d}</th><td>${s.days[d].selections || 0}</td><td>${s.days[d].minutes || 0}</td><td>${s.days[d].help || 0}</td></tr>`).join("");
+    const cal = s.cal.slice(-5).reverse().map((c) => `${new Date(c.t).toISOString().slice(0, 10)}: ~${c.px} px`).join(" · ");
+    u.innerHTML = (rows ? `<table><caption>${t("Use, last 7 days")}</caption><tr><th scope="col">${t("Day")}</th><th scope="col">${t("Selections")}</th><th scope="col">${t("Minutes")}</th><th scope="col">${t("Help calls")}</th></tr>${rows}</table>` : `<p>${t("No use recorded yet.")}</p>`)
+      + `<p>${t("Accuracy at recent calibrations (lower is better)")}: ${cal || "–"}</p>`;
+  }
 
   connectedCallback() {
     if (this.shadowRoot) return;
@@ -73,6 +83,13 @@ export class GazeCtlToggle extends Base {
         <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> ${t("seconds")}</p>
         ${FLAGS.map(([k, label]) => `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="${k}"> ${t(label)}</label></p>`).join("")}
         ${GazeCtl.opts.metricsUrl ? `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="metrics"> ${t("Share anonymous accuracy numbers (no video, no face data)")}</label></p>` : ""}
+      </details>
+      <details id="care"><summary>${t("For caregivers")}</summary>
+        <div id="usage"></div>
+        <p><button type="button" id="copycode">${t("Copy settings code")}</button></p>
+        <p><label for="code" style="font-weight:400;font-size:1em">${t("Paste a settings code:")}</label>
+        <input id="code" size="28" autocomplete="off"> <button type="button" id="applycode">${t("Apply")}</button></p>
+        <p id="codemsg" role="status" aria-live="polite"></p>
       </details>`;
     const $ = (id) => root.getElementById(id);
     this.sw = $("sw"); this.st = $("st"); this.acts = $("acts");
@@ -90,6 +107,16 @@ export class GazeCtlToggle extends Base {
     $("src").onchange = (e) => { try { localStorage.setItem("gazectl.source.choice", e.target.value); } catch {} };
     $("dw").onchange = (e) => { try { localStorage.setItem("gazectl.dwell", e.target.value); } catch {} if (GazeCtl.dwell) GazeCtl.dwell.dwellS = +e.target.value; };
     $("recal").onclick = () => GazeCtl.calibrate();
+    $("care").ontoggle = () => $("care").open && this._usage();
+    $("copycode").onclick = async () => {
+      const c = exportSettings(); $("code").value = c;
+      try { await navigator.clipboard.writeText(c); $("codemsg").textContent = t("Copied. Send it to the user's device and paste it there."); }
+      catch { $("codemsg").textContent = t("Copy the code from the box."); }
+    };
+    $("applycode").onclick = () => {
+      try { const n = importSettings($("code").value); $("codemsg").textContent = `${t("Settings applied")}: ${n.length}. ${t("They take effect the next time eye control starts.")}`; }
+      catch { $("codemsg").textContent = t("That is not a gazectl settings code."); }
+    };
     $("menu").onclick = () => GazeCtl.openMenu();
     this.sw.onclick = () => this.toggle();
     this._off = GazeCtl.on("state", (s) => this._render(s));

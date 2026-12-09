@@ -52,3 +52,70 @@ test("right-to-left page: controls on the left edge; reduced motion: no smooth s
   await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "6000px"; document.body.append(d); GazeCtl.scroll(1); });
   expect(await page.evaluate(() => scrollY)).toBeGreaterThan(100);   // instant, not animated
 });
+
+// ---- items 26-29
+test("first calibration: accuracy grade and a 3-target practice; menu has Practice", async ({ page }) => {
+  await on(page);
+  await page.evaluate(() => { GazeCtl.cal = { cvPx: 72 }; GazeCtl.practice({ intro: true }); });
+  const p = page.locator("[data-gazectl-ui] .gz-menu");
+  await expect(p).toContainText("Accuracy: Good (~72 px)");
+  for (let i = 0; i < 3; i++) { const want = (await p.locator("h2").textContent()).replace("Look at ", ""); await p.getByRole("button", { name: want }).click(); }
+  await expect(p.locator("h2")).toContainText("Practice done: 3 / 3");
+  expect(await audit(page, "[data-gazectl-ui]")).toEqual([]);
+});
+
+test("Call for help: confirm first, then a full-screen alert and an emergency event", async ({ page }) => {
+  await on(page);
+  await page.evaluate(() => { window.sos = 0; GazeCtl.on("emergency", () => window.sos++); GazeCtl.openMenu(); });
+  await page.getByRole("button", { name: "Call for help" }).click();
+  expect(await page.evaluate(() => window.sos)).toBe(0);                     // not yet: Confirm / Cancel first
+  await page.getByRole("button", { name: "Confirm: Call for help" }).click();
+  await expect(page.getByRole("alertdialog", { name: "I need help" })).toBeVisible();
+  expect(await page.evaluate(() => window.sos)).toBe(1);
+  expect(await audit(page, "[data-gazectl-ui]")).toEqual([]);
+  await page.getByRole("button", { name: "I'm OK" }).click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+});
+
+test("caregiver: usage table, settings code copied on one device applies on another", async ({ page, browser }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.setItem("gazectl.dwell", "1.6"); localStorage.setItem("gazectl.opt.speak", "1");
+    localStorage.setItem("gazectl.stats", JSON.stringify({ days: { "2026-12-08": { selections: 41, minutes: 25, help: 0 } }, cal: [{ t: 0, px: 95 }] })); });
+  await page.getByRole("button", { name: "Accessibility settings" }).click();
+  const t = page.locator("gazectl-toggle");
+  await t.locator("summary", { hasText: "For caregivers" }).click();
+  await expect(t.getByRole("table")).toContainText("41");
+  await t.getByRole("button", { name: "Copy settings code" }).evaluate((b) => b.click());
+  const code = await t.locator("#code").inputValue();
+  expect(code).toMatch(/^GZ1-/);
+  expect(await audit(page, "gazectl-toggle")).toEqual([]);
+  const other = await browser.newPage(); await other.goto("/");   // a separate browser profile: the user's device
+  await other.getByRole("button", { name: "Accessibility settings" }).click();
+  const t2 = other.locator("gazectl-toggle");
+  await t2.locator("summary", { hasText: "For caregivers" }).click();
+  await t2.locator("#code").fill(code);
+  await t2.getByRole("button", { name: "Apply" }).evaluate((b) => b.click());
+  await expect(t2.locator("#codemsg")).toContainText("Settings applied: 2");
+  expect(await other.evaluate(() => [localStorage.getItem("gazectl.dwell"), localStorage.getItem("gazectl.opt.speak")])).toEqual(["1.6", "1"]);
+});
+
+test("every menu tile is on screen (gaze can't scroll the menu), even on a small laptop", async ({ page }) => {
+  for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 560 }, { width: 1024, height: 520 }]) {
+    await page.setViewportSize(size);
+    await on(page);
+    await page.evaluate(() => GazeCtl.openMenu());
+    const boxes = await page.locator("[data-gazectl-ui] .gz-menu button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().bottom));
+    expect(Math.max(...boxes), JSON.stringify(size)).toBeLessThanOrEqual(size.height);
+    await page.evaluate(() => GazeCtl.disable());
+  }
+});
+
+test("Menu and Pause tiles never overlap, even with long translations", async ({ page }) => {
+  for (const lang of ["en", "ta", "ms"]) {
+    await on(page);
+    await page.evaluate(async (l) => { GazeCtl.disable(); await GazeCtl.enable({ source: "desktop", lang: l }); }, lang);
+    const [a, b] = await Promise.all([".gz-menubtn", ".gz-pause"].map((c) => page.locator(`[data-gazectl-ui] ${c}`).boundingBox()));
+    expect(a.x + a.width <= b.x || b.x + b.width <= a.x, lang).toBe(true);
+    await page.evaluate(() => GazeCtl.disable());
+  }
+});
