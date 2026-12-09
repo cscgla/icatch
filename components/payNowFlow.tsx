@@ -20,7 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import GazeRing from "./gaze-ring";
 import Notch from "@/app/emulator/notch";
 
-type Screen = "home" | "transfer" | "amount" | "comment" | "cancel" | "done";
+type Screen = "home" | "transfer" | "amount" | "comment" | "cancel" | "done" | "scan";
 
 const PHRASES = ["Thank you", "Lunch", "Rent", "Family", "Clear comment"];
 
@@ -267,23 +267,22 @@ type BankTile = {
   icon: React.ReactNode;
   active?: boolean;
   progress?: number;
-  isPayNow?: boolean;
+  action?: "paynow" | "scan";
 };
 
 const bankTiles: BankTile[] = [
   { label: "Log In", active: true, progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="8" cy="8" r="4" /><path strokeLinecap="round" d="m11 11 7 7M15 15l2-2M18 18l2-2" /></svg>) },
   { label: "Digital Token", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><rect x="6" y="3" width="12" height="18" rx="2" /><path strokeLinecap="round" d="M9 7h6M9 11h6M9 15h3" /></svg>) },
-  { label: "PayNow", progress: 0, isPayNow: true, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 9h12l-3-3M20 15H8l3 3" /></svg>) },
+  { label: "PayNow", progress: 0, action: "paynow", icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 9h12l-3-3M20 15H8l3 3" /></svg>) },
   { label: "Overseas Transfer", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18" /></svg>) },
-  { label: "Scan & Pay", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>) },
+  { label: "Scan & Pay", progress: 0, action: "scan", icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>) },
   { label: "Apply & More Services", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M5 4h9l4 4v12H5z" /><path strokeLinecap="round" d="m15 12 3-3M8 14h5M8 17h4" /></svg>) },
 ];
 
-function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: () => void }) {
-  const interactive = !!tile.isPayNow;
-  const { progress, begin, cancel } = useHold(onActivate, interactive, 1500);
+function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: (action: "paynow" | "scan") => void }) {
+  const interactive = !!tile.action;
+  const { progress, begin, cancel } = useHold(() => tile.action && onActivate(tile.action), interactive, 1500);
 
-  // Non-interactive tiles just show their static ring; interactive ones fill.
   const ringProgress = interactive ? progress : tile.progress ?? 0;
 
   return (
@@ -297,7 +296,7 @@ function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: () =
       onClick={() => {
         if (!interactive) return;
         cancel();
-        onActivate();
+        if (tile.action) onActivate(tile.action);
       }}
       className={`relative flex h-24 flex-col items-center justify-center gap-2 rounded-2xl border px-2 text-center border-slate-200
         ${interactive ? "cursor-pointer hover:border-blue-400 hover:ring-1 hover:ring-blue-400" : "cursor-default"}`}
@@ -311,8 +310,7 @@ function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: () =
   );
 }
 
-
-function BankingHome({ onPayNow, onExit }: { onPayNow: () => void; onExit: () => void }) {
+function BankingHome({ onAction, onExit }: { onAction: (action: "paynow" | "scan") => void; onExit: () => void }) {
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto bg-white text-slate-900">
       <Notch />
@@ -359,7 +357,7 @@ function BankingHome({ onPayNow, onExit }: { onPayNow: () => void; onExit: () =>
         </p>
         <div className="grid grid-cols-3 gap-3">
           {bankTiles.map((t) => (
-            <BankTileButton key={t.label} tile={t} onActivate={onPayNow} />
+            <BankTileButton key={t.label} tile={t} onActivate={onAction} />
           ))}
         </div>
       </div>
@@ -367,6 +365,76 @@ function BankingHome({ onPayNow, onExit }: { onPayNow: () => void; onExit: () =>
       {/* Back button */}
       <div className=" mt-auto border-t border-slate-100 px-4 py-3">
         <GazeBack onSelect={onExit} />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Scan & Pay (camera)                                                 */
+/* ------------------------------------------------------------------ */
+
+function ScanScreen({ onBack }: { onBack: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: "environment" } })
+      .then((s) => {
+        if (cancelled) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        if (videoRef.current) videoRef.current.srcObject = s;
+      })
+      .catch(() => setError(true));
+
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  return (
+    <div className="relative flex h-full w-full flex-col bg-black text-white">
+      <Notch />
+
+      {/* Camera feed (or fallback) */}
+      <div className="relative flex-1 overflow-hidden">
+        {error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-400">
+            <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={1.8}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h3l2-2h6l2 2h3v12H4V7Z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </svg>
+            <p className="text-sm">Camera unavailable</p>
+          </div>
+        ) : (
+          <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+        )}
+
+        {/* Scan frame overlay */}
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4">
+          <div className="relative h-56 w-56 rounded-3xl">
+            <span className="absolute left-0 top-0 h-10 w-10 rounded-tl-3xl border-l-4 border-t-4 border-white" />
+            <span className="absolute right-0 top-0 h-10 w-10 rounded-tr-3xl border-r-4 border-t-4 border-white" />
+            <span className="absolute bottom-0 left-0 h-10 w-10 rounded-bl-3xl border-b-4 border-l-4 border-white" />
+            <span className="absolute bottom-0 right-0 h-10 w-10 rounded-br-3xl border-b-4 border-r-4 border-white" />
+          </div>
+          <p className="rounded-full bg-black/50 px-4 py-1.5 text-sm font-semibold">
+            Point at a PayNow QR code
+          </p>
+        </div>
+      </div>
+
+      {/* Back button */}
+      <div className="flex-none bg-black p-4">
+        <GazeBack onSelect={onBack} />
       </div>
     </div>
   );
@@ -391,7 +459,15 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
 
   /* --- Wireframe 5: banking home --- */
   if (screen === "home") {
-    return <BankingHome onPayNow={() => setScreen("transfer")} onExit={onExit} />;
+    return <BankingHome
+      onAction={(action) => setScreen(action === "scan" ? "scan" : "transfer")}
+      onExit={onExit}
+    />;
+  }
+
+  /* --- Scan & Pay (camera) --- */
+  if (screen === "scan") {
+    return <ScanScreen onBack={() => setScreen("home")} />;
   }
 
   /* --- Wireframe 1 (Step 2): PayNow transfer --- */
