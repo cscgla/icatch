@@ -98,3 +98,24 @@ test("caregiver: usage table, settings code copied on one device applies on anot
   await expect(t2.locator("#codemsg")).toContainText("Settings applied: 2");
   expect(await other.evaluate(() => [localStorage.getItem("gazectl.dwell"), localStorage.getItem("gazectl.opt.speak")])).toEqual(["1.6", "1"]);
 });
+
+test("every menu tile is on screen (gaze can't scroll the menu), even on a small laptop", async ({ page }) => {
+  for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 560 }, { width: 1024, height: 520 }]) {
+    await page.setViewportSize(size);
+    await on(page);
+    await page.evaluate(() => GazeCtl.openMenu());
+    const boxes = await page.locator("[data-gazectl-ui] .gz-menu button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().bottom));
+    expect(Math.max(...boxes), JSON.stringify(size)).toBeLessThanOrEqual(size.height);
+    await page.evaluate(() => GazeCtl.disable());
+  }
+});
+
+test("Menu and Pause tiles never overlap, even with long translations", async ({ page }) => {
+  for (const lang of ["en", "ta", "ms"]) {
+    await on(page);
+    await page.evaluate(async (l) => { GazeCtl.disable(); await GazeCtl.enable({ source: "desktop", lang: l }); }, lang);
+    const [a, b] = await Promise.all([".gz-menubtn", ".gz-pause"].map((c) => page.locator(`[data-gazectl-ui] ${c}`).boundingBox()));
+    expect(a.x + a.width <= b.x || b.x + b.width <= a.x, lang).toBe(true);
+    await page.evaluate(() => GazeCtl.disable());
+  }
+});

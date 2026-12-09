@@ -748,23 +748,23 @@ class GazeCtlImpl extends Emitter {
     ui.dataset.gazectlUi = "";
     ui.innerHTML = `
       <div class="gz-cursor" aria-hidden="true"></div>
-      <button class="gz-pause" type="button">${t("Pause eye control")}</button>
-      <button class="gz-menubtn" type="button" aria-haspopup="dialog">${t("☰ Menu")}</button>
+      <div class="gz-top"><button class="gz-menubtn" type="button" aria-haspopup="dialog">${t("☰ Menu")}</button><button class="gz-pause" type="button">${t("Pause eye control")}</button></div>
       <div class="gz-strip"><button class="gz-up" type="button" aria-label="${t("Scroll up")}">▲</button><button class="gz-down" type="button" aria-label="${t("Scroll down")}">▼</button></div>
       <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
       <div class="gz-toast" hidden></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
           background:conic-gradient(#00e676 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
-        [data-gazectl-ui] .gz-pause{position:fixed;top:12px;right:12px;z-index:2147483645;min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
+        [data-gazectl-ui] .gz-top{position:fixed;top:12px;right:12px;z-index:2147483645;display:flex;gap:20px}
+        [data-gazectl-ui] .gz-pause{min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-pause.gz-paused{background:#7a4a00}
         [data-gazectl-ui] .gz-pause:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
-        [data-gazectl-ui] .gz-menubtn{position:fixed;top:12px;right:212px;z-index:2147483645;min-width:150px;min-height:96px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-menubtn{min-width:150px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-menu{position:fixed;inset:0;z-index:2147483646;background:rgba(8,12,24,.95);color:#fff;font:18px/1.4 system-ui;padding:24px 32px;overflow:auto}
         [data-gazectl-ui] .gz-menu h2{margin:0 0 16px;font-size:30px}
         [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
-        [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-tiles button{min-height:clamp(64px,13vh,120px);border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 clamp(18px,3.2vh,24px) system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
         [data-gazectl-ui] .gz-typed{font:600 28px system-ui;background:#fff;color:#111;padding:10px 16px;border-radius:10px;margin:0 0 8px}
         [data-gazectl-ui] .gz-tiles button.gz-pred{background:#2b5a3a}
@@ -779,7 +779,7 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483645;max-width:min(90vw,40em);padding:14px 20px;border-radius:14px;background:#1d2b4f;color:#fff;font:600 20px/1.35 system-ui;pointer-events:none;box-shadow:0 4px 20px #0006}
         [data-gazectl-ui] .gz-toast[hidden]{display:none}
         [data-gazectl-ui] .gz-menu.gz-sos{background:#b00020} [data-gazectl-ui] .gz-sos h2{font-size:64px;text-align:center;margin:12vh 0 6vh}
-        [data-gazectl-ui].gz-rtl .gz-pause{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menubtn{right:auto;left:212px}
+        [data-gazectl-ui].gz-rtl .gz-top{right:auto;left:12px;flex-direction:row-reverse}
         [data-gazectl-ui].gz-rtl .gz-strip{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menu{direction:rtl} [data-gazectl-ui].gz-rtl .gz-menu th,[data-gazectl-ui].gz-rtl .gz-menu td{text-align:right}
         @media (prefers-reduced-motion: reduce){[data-gazectl-ui] *{transition:none !important;animation:none !important}}
       </style>`;
