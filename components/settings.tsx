@@ -12,7 +12,7 @@
  *   safety   -> "Safety and help" sub-screen
  *
  * Working (via @gazectl/web, lib/eye-control.ts): Eye control on/off, Hold time (applied
- * on Save) and Recalibrate. Everything else is UI only for now:
+ * as soon as it is chosen) and Recalibrate. Everything else is UI only for now:
  * see docs/gaze/ICATCH_SETTINGS.md.
  */
 
@@ -20,29 +20,18 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Notch from "../app/emulator/notch";
 import {
-  getHoldSeconds,
+  HOLD_OPTIONS,
+  getHoldTime,
   recalibrateEyeControl,
   setHoldSeconds,
   turnOffEyeControl,
   turnOnEyeControl,
   useEyeControlState,
   type EyeControlState,
+  type HoldTime,
 } from "@/lib/eye-control";
 
-type HoldTime = "short" | "normal" | "long";
 type ButtonSize = "normal" | "large";
-
-const HOLD_OPTIONS = [
-  { id: "short", label: "Short", seconds: 1.0 },
-  { id: "normal", label: "Normal", seconds: 1.5 },
-  { id: "long", label: "Long", seconds: 2.2 },
-] as const;
-
-/** The option closest to the saved hold time (the gaze menu's Slower/Faster can save others). */
-function savedHoldTime(): HoldTime {
-  const s = getHoldSeconds();
-  return HOLD_OPTIONS.reduce((best, o) => (Math.abs(o.seconds - s) < Math.abs(best.seconds - s) ? o : best)).id;
-}
 
 const EYE_STATUS: Record<EyeControlState["state"], string> = {
   off: "Off",
@@ -354,17 +343,17 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
   // Eye control: live gazectl state (the switch acts at once, like a phone's settings).
   const eye = useEyeControlState();
 
-  // settings state (hold time is applied to eye control on Save)
-  const [hold, setHold] = useState<HoldTime>(savedHoldTime);
+  // Hold time: applied to eye control as soon as it is chosen (no Save needed).
+  const [hold, setHold] = useState<HoldTime>(getHoldTime);
+  const chooseHold = (id: HoldTime) => {
+    setHold(id);
+    setHoldSeconds(HOLD_OPTIONS.find((o) => o.id === id)!.seconds);
+  };
+  // UI only for now
   const [size, setSize] = useState<ButtonSize>("normal");
   const [readAloud, setReadAloud] = useState(false);
   const [speechToText, setSpeechToText] = useState(false);
   const [selectionSound, setSelectionSound] = useState(true);
-
-  const save = () => {
-    setHoldSeconds(HOLD_OPTIONS.find((o) => o.id === hold)!.seconds);
-    onExit();
-  };
 
   // safety state
   const [extraConfirm, setExtraConfirm] = useState(true);
@@ -493,7 +482,7 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
                   label={o.label}
                   sub={`${o.seconds.toFixed(1)}s`}
                   selected={hold === o.id}
-                  onSelect={() => setHold(o.id)}
+                  onSelect={() => chooseHold(o.id)}
                 />
               ))}
             </div>
@@ -535,7 +524,7 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
 
       {/* Bottom actions */}
       <div className="flex-none space-y-3 border-t border-[#C9D3EA] p-4">
-        <HoldButton label="Save" variant="dark" onActivate={save} />
+        <HoldButton label="Save" variant="dark" onActivate={onExit} />
         <HoldButton label="Back" variant="light" onActivate={onExit} />
       </div>
     </div>

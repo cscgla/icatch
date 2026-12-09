@@ -6,31 +6,49 @@
  *   - useEmulatorEyeControl() is mounted by the emulator page. On entering, it turns eye
  *     control back on if the user left it on last time; on leaving it turns it off but
  *     keeps that choice (keepPreference), so nothing runs on the rest of the site.
- *   - The iCatch app in the phone is the on/off switch (turnOnEyeControl / turnOffEyeControl).
+ *   - The iCatch app in the phone is the on/off switch (turnOnEyeControl / turnOffEyeControl)
+ *     and sets the hold time (live); Quick controls pauses and resumes.
+ *   - gazectl's Pause, Menu and ▲ ▼ tiles sit beside the phone (option `controls`), and its
+ *     menu leaves out what the iCatch app already does (option `menu`).
  *
  * See docs/gaze/ICATCH_SETTINGS.md for which iCatch settings are wired up.
  */
 
-import { useEffect, useSyncExternalStore } from "react";
-import { GazeCtl, type GazeState, type StateEvent } from "@gazectl/web";
+import { useEffect, useSyncExternalStore, type RefObject } from "react";
+import { GazeCtl, type GazeState, type MenuId, type StateEvent } from "@gazectl/web";
 
-/** localStorage keys shared with @gazectl/web (its menu's Slower/Faster also writes DWELL_KEY). */
+/** localStorage keys shared with @gazectl/web. */
 const DWELL_KEY = "gazectl.dwell";
 const SOURCE_KEY = "gazectl.source.choice";
 const CALIBRATION_KEY = "gazectl.calibration";
 
+/** iCatch's hold times: the only ones eye control uses (the gaze menu's Slower/Faster are hidden). */
+export const HOLD_OPTIONS = [
+  { id: "short", label: "Short", seconds: 1.0 },
+  { id: "normal", label: "Normal", seconds: 1.5 },
+  { id: "long", label: "Long", seconds: 2.2 },
+] as const;
+export type HoldTime = (typeof HOLD_OPTIONS)[number]["id"];
+
 /** iCatch's default hold time ("Normal"). */
 export const DEFAULT_HOLD_SECONDS = 1.5;
 
-/** Hold time in seconds, as saved (iCatch's Hold time, or the gaze menu's Slower/Faster). */
-export function getHoldSeconds(): number {
+/** The iCatch option closest to the saved hold time (older saves may hold other values). */
+export function getHoldTime(): HoldTime {
+  let saved = DEFAULT_HOLD_SECONDS;
   try {
     const v = Number(localStorage.getItem(DWELL_KEY));
-    if (Number.isFinite(v) && v > 0) return v;
+    if (Number.isFinite(v) && v > 0) saved = v;
   } catch {
     /* storage blocked */
   }
-  return DEFAULT_HOLD_SECONDS;
+  return HOLD_OPTIONS.reduce((best, o) => (Math.abs(o.seconds - saved) < Math.abs(best.seconds - saved) ? o : best)).id;
+}
+
+/** Hold time in seconds: always one of HOLD_OPTIONS. */
+export function getHoldSeconds(): number {
+  const id = getHoldTime();
+  return HOLD_OPTIONS.find((o) => o.id === id)!.seconds;
 }
 
 /** Saves the hold time and applies it at once if eye control is running. */
@@ -75,14 +93,32 @@ export function recalibrateEyeControl() {
   void GazeCtl.calibrate();
 }
 
-/** Mount once on /emulator: restores the user's choice on entering, turns off on leaving. */
-export function useEmulatorEyeControl() {
+/** Nothing reacts to the eyes until resumed (the camera keeps running). */
+export function pauseEyeControl() {
+  GazeCtl.pause();
+}
+
+export function resumeEyeControl() {
+  GazeCtl.resume();
+}
+
+/** The gaze menu's tiles on /emulator. Left out: Slower/Faster (iCatch's Hold time sets
+ *  it), Recalibrate and Turn eye control off (both in the iCatch app). */
+const EMULATOR_MENU: MenuId[] = ["back", "reading", "forward", "top", "end", "arrows", "controls", "pause", "close"];
+
+/**
+ * Mount once on /emulator: restores the user's choice on entering, turns off on leaving.
+ * controlsRef: the element beside the phone that holds gazectl's Pause, Menu and ▲ ▼ tiles.
+ */
+export function useEmulatorEyeControl(controlsRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
+    GazeCtl.configure({ controls: controlsRef.current, menu: EMULATOR_MENU });
     if (GazeCtl.preferred && !GazeCtl.isEnabled()) void turnOnEyeControl();
     return () => {
       if (GazeCtl.isEnabled()) GazeCtl.disable({ keepPreference: true });
+      GazeCtl.configure({ controls: null, menu: null });
     };
-  }, []);
+  }, [controlsRef]);
 }
 
 function savedCalibrationPx(): number | null {

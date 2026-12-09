@@ -7,7 +7,13 @@ import FormApp from "../../components/form-app";
 import PayNowFlow from "../../components/payNowFlow";
 import SocialMediaApp from "../../components/socialMediaApp";
 import SettingsApp from "@/components/settings";
-import { useEmulatorEyeControl } from "@/lib/eye-control";
+import {
+  pauseEyeControl,
+  resumeEyeControl,
+  useEmulatorEyeControl,
+  useEyeControlState,
+  type EyeControlState,
+} from "@/lib/eye-control";
 import EmulatorIntro from "@/components/emulator-intro";
 
 type AppId = "forms" | "uogBank" | "socialMedia" | "settings";
@@ -332,8 +338,19 @@ function QuickToggleRow({
   );
 }
 
+const EYE_TRACKING_STATUS: Record<EyeControlState["state"], string> = {
+  off: "Off",
+  starting: "Starting…",
+  calibrating: "Calibrating",
+  on: "On",
+  paused: "Paused",
+  reconnecting: "Reconnecting…",
+  error: "Could not start",
+};
+
 function QuickControls({ onClose, onOpenIcatch, onOpenSpeech }: { onClose: () => void; onOpenIcatch: () => void; onOpenSpeech: () => void }) {
-  const [eyeTracking, setEyeTracking] = useState(true);
+  // Eye tracking: live gazectl state. Pause/Resume act at once; turning on is in the iCatch app.
+  const eye = useEyeControlState();
   const [readAloud, setReadAloud] = useState(false);
   const [speechToText, setSpeechToText] = useState(false);
   const [selectionSound, setSelectionSound] = useState(true);
@@ -359,9 +376,16 @@ function QuickControls({ onClose, onOpenIcatch, onOpenSpeech }: { onClose: () =>
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#C9D3EA] bg-white p-4">
           <div>
             <p className="text-base font-bold text-[#0B1F4B]">Eye tracking</p>
-            <p className="text-sm text-[#4B5563]">{eyeTracking ? "On" : "Off"}</p>
+            <p className="text-sm text-[#4B5563]">{EYE_TRACKING_STATUS[eye.state]}</p>
           </div>
-          <HoldFillButton label={eyeTracking ? "Pause" : "Resume"} onActivate={() => setEyeTracking((v) => !v)} />
+          {eye.state === "on" ? (
+            <HoldFillButton label="Pause" onActivate={pauseEyeControl} />
+          ) : eye.state === "paused" ? (
+            <HoldFillButton label="Resume" onActivate={resumeEyeControl} />
+          ) : !eye.enabled ? (
+            // Off: switched on in the iCatch app (a real click there starts the camera).
+            <HoldFillButton label="Turn on in iCATCH" onActivate={onOpenIcatch} />
+          ) : null}
 
         </div>
 
@@ -735,7 +759,9 @@ export default function EmulatorPage() {
   // Eye control (@gazectl/web) is scoped to /emulator: it is switched on and off in the
   // iCatch app inside the phone, comes back on entering if it was left on, and turns off
   // on leaving (see lib/eye-control.ts).
-  useEmulatorEyeControl();
+  // gazectl puts its Pause, Menu and ▲ ▼ tiles in eyeControlsRef while eye control is on.
+  const eyeControlsRef = useRef<HTMLDivElement>(null);
+  useEmulatorEyeControl(eyeControlsRef);
 
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
@@ -743,14 +769,26 @@ export default function EmulatorPage() {
   const [speechOpen, setSpeechOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
-      {/* First visit only: what this page is, and an offer to turn on eye control */}
+    // Phones: the eye-control tiles sit above the phone. Wider: the phone stays centred
+    // and the tiles stand beside it, level with its top.
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-100 p-4 md:grid md:grid-cols-[1fr_auto_1fr] md:content-center md:items-start md:gap-6">
+      {/* First visit only: what this page is, and where eye control is turned on */}
       <EmulatorIntro />
+
+      {/* Eye control: Pause/Resume, Menu, ▲, ▼ (filled by gazectl; empty while it is off) */}
+      <div
+        ref={eyeControlsRef}
+        aria-label="Eye control"
+        role="group"
+        // Each tile fills its grid cell, so the grid sets the sizes:
+        // phones 2 × 2 above the phone; wider, one column beside it (arrows taller).
+        className="grid w-full max-w-[380px] grid-cols-2 auto-rows-[56px] gap-2 empty:hidden md:col-start-3 md:row-start-1 md:w-[180px] md:grid-cols-1 md:grid-rows-[88px_88px_120px_120px] md:gap-3 md:justify-self-start"
+      />
 
       {/* Phone frame */}
       <div
         data-phone-screen
-        className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl"
+        className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl md:col-start-2 md:row-start-1"
       >
         {openApp === "forms" ? (
           <div className="h-full w-full bg-white">

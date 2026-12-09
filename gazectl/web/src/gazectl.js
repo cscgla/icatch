@@ -36,6 +36,8 @@ const DEFAULTS = {
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
+  controls: null,               // an element to hold Pause, Menu and ▲ ▼ (instead of fixed at the screen edge)
+  menu: null,                   // ids of the menu tiles to show (MENU_IDS); null = all
   // Desktop features on the web, each measured with tools/sim.mjs (docs/IMPROVEMENTS.md):
   confirmRisky: true,           // Pay/Send/Delete... ask Confirm / Cancel (false pays 0.73 -> 0 /min)
   picker: true,                 // links too close together: "Which one?" big tiles (right 16% -> 70%)
@@ -63,6 +65,9 @@ export const CONTROLS = [
   ["Face not seen (left the camera)", "Nothing can be clicked until your face is back."],
   ["Press Esc three times (keyboard)", "Turns eye control off at once and releases the camera."],
 ];
+
+/** The menu's tiles, in order: the ids option `menu` takes. */
+export const MENU_IDS = ["back", "reading", "forward", "top", "end", "arrows", "slower", "faster", "recalibrate", "controls", "pause", "off", "close"];
 
 class Emitter {
   constructor() { this.h = {}; }
@@ -159,7 +164,10 @@ class GazeCtlImpl extends Emitter {
       if (src === "camera" && !this.cal) await this.calibrate();
       else this._set("on");
     } catch (e) {
-      if (e === CANCELLED) { this._teardown(); return this.state; }   // disable() already reported "off"
+      // Cancelled, or failed after a newer disable()/enable() took over: disable() already
+      // released this start-up's camera and UI, and a newer enable() (React's dev double
+      // effect, quick off/on) now owns the shared fields, so tear down only if nothing does.
+      if (e === CANCELLED || gen !== this._gen) { if (this.state === "off") this._teardown(); return this.state; }
       this._teardown();
       this._set("error", { error: e.message || String(e) });
       throw e;
@@ -229,6 +237,7 @@ class GazeCtlImpl extends Emitter {
     const v = (this.video = document.createElement("video"));
     v.muted = true; v.playsInline = true; v.srcObject = this.stream;
     await v.play();
+    if (gen !== this._gen) throw CANCELLED;   // disable() stopped this stream meanwhile
     // Camera unplugged or permission revoked: say so, and come back by itself when a
     // camera appears again (devicechange) instead of leaving a dead cursor on screen.
     stream.getVideoTracks()[0]?.addEventListener("ended", () => {
@@ -536,24 +545,27 @@ class GazeCtlImpl extends Emitter {
   }
 
   // ---------------------------------------------------------- menu
-  /** Everything else a mouse or keyboard would do, as big gaze tiles. */
+  /** Everything else a mouse or keyboard would do, as big gaze tiles. Option `menu` (a list
+   *  of the ids below, see MENU_IDS) keeps only those tiles, e.g. when the page offers
+   *  the same setting itself. */
   menuItems() {
-    const se = document.scrollingElement;
+    const se = document.scrollingElement, only = this.opts.menu;
     return [
-      ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
-      [this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
-      ["Forward", () => history.forward()],
-      ["Top of page", () => se.scrollTo({ top: 0, behavior: smooth() })],
-      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: smooth() })],
-      [this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
-      ["Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
-      ["Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
-      ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
-      ["Controls", () => this.openMenu("controls"), false, true],
-      ["Pause eye control", () => this.pause()],
-      ["Turn eye control off", () => this.disable()],
-      ["Close menu", () => {}],
-    ].filter((i) => !i[2]).map(([label, run, , keep, suffix]) => ({ label, run, keep, suffix }));
+      ["back", "Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
+      ["reading", this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
+      ["forward", "Forward", () => history.forward()],
+      ["top", "Top of page", () => se.scrollTo({ top: 0, behavior: smooth() })],
+      ["end", "End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: smooth() })],
+      ["arrows", this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
+      ["slower", "Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
+      ["faster", "Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
+      ["recalibrate", "Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
+      ["controls", "Controls", () => this.openMenu("controls"), false, true],
+      ["pause", "Pause eye control", () => this.pause()],
+      ["off", "Turn eye control off", () => this.disable()],
+      ["close", "Close menu", () => {}],
+    ].filter((i) => !i[3] && (!only || only.includes(i[0])))
+      .map(([id, label, run, , keep, suffix]) => ({ id, label, run, keep, suffix }));
   }
 
   /** Reading mode (desktop #11, sim: 15.4 s of not-reading per 120 lines -> 0): the page
@@ -699,6 +711,10 @@ class GazeCtlImpl extends Emitter {
         .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
         [data-gazectl-ui].gz-rtl .gz-pause{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menubtn{right:auto;left:212px}
         [data-gazectl-ui].gz-rtl .gz-strip{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menu{direction:rtl} [data-gazectl-ui].gz-rtl .gz-menu th,[data-gazectl-ui].gz-rtl .gz-menu td{text-align:right}
+        [data-gazectl-ui].gz-docked,[data-gazectl-ui].gz-docked .gz-strip{display:contents}
+        [data-gazectl-ui].gz-docked .gz-pause,[data-gazectl-ui].gz-docked .gz-menubtn,[data-gazectl-ui].gz-docked .gz-strip button{position:static;transform:none;min-width:0;min-height:0;width:100%;height:100%;padding:8px;font-size:18px}
+        [data-gazectl-ui].gz-docked .gz-strip button{font-size:32px}
+        [data-gazectl-ui].gz-docked [hidden]{display:none !important}
         @media (prefers-reduced-motion: reduce){[data-gazectl-ui] *{transition:none !important;animation:none !important}}
       </style>`;
     // Right-to-left pages: the controls move to the left edge, where such a page's own
@@ -716,6 +732,14 @@ class GazeCtlImpl extends Emitter {
     this.upEl.onclick = () => this.scroll(-1); this.downEl.onclick = () => this.scroll(1);
     // option scrollStrip: false hides it for pages that never scroll
     this.stripEl.hidden = this.opts.scrollStrip === false;
+    // option controls: Pause, Menu and ▲ ▼ go into the page's element (its layout places
+    // them; each fills its grid or flex cell) instead of fixed at the screen edge.
+    if (this.opts.controls) {
+      const dock = (this.dock = document.createElement("div"));
+      dock.dataset.gazectlUi = ""; dock.className = "gz-docked";
+      dock.append(this.pauseEl, this.menuBtn, this.stripEl);
+      this.opts.controls.append(dock);
+    }
     this._offState = this.on("state", ({ state }) => {
       if (!this.pauseEl) return;
       this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
@@ -751,7 +775,7 @@ class GazeCtlImpl extends Emitter {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
-    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
+    this._offState?.(); this.ui?.remove(); this.dock?.remove(); this.dock = null; this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
     this.menuEl = null; this.menu = null;
     this.calLayer?.remove(); this.calLayer = null;
     this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;
