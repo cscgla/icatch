@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_description">gazectl lets a person control this phone with their eyes only, using the front camera. Camera frames stay on the phone. A screenshot is sent to the AI only when the user opens AI suggestions.</string>
+</resources>

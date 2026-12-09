@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest
+playwright   # browser test (tests/test_extension.py); also set GAZECTL_CHROME to a Chrome executable
+onnx>=1.15        # tools/convert_blazegaze.py only
+scipy>=1.11       # tools/dataset_extract.py (reads MPIIFaceGaze .mat files)

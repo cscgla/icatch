@@ -1,0 +1,11 @@
+<html><body style="margin:0">
+<button id="b1" style="position:absolute;left:100px;top:100px;width:200px;height:60px" onclick="document.title='clicked'">Open chat</button>
+<button style="position:absolute;left:400px;top:100px;width:120px;height:60px">Send</button>
+<div id="ed" contenteditable="true" style="position:absolute;left:100px;top:300px;width:400px;height:60px;border:1px solid"></div>
+<span id="sp" style="position:absolute;left:700px;top:100px;cursor:pointer;padding:10px">Sign in</span>
+<div id="rx" style="position:absolute;left:900px;top:300px;width:90px;height:40px">Like</div>
+<div style="position:absolute;left:100px;top:500px;width:220px"><a href="#v1" id="thumb" style="display:block"><img style="display:block;width:200px;height:110px;background:#888"></a><div>Cat plays piano</div></div>
+<div class="wrap" style="position:absolute;left:500px;top:500px;width:240px;height:130px;cursor:pointer"><a href="#v2" style="display:block;width:240px;height:60px">Video two</a><div style="height:70px">Some channel</div></div>
+<input id="in" style="position:absolute;left:100px;top:400px">
+<script>document.getElementById("sp").addEventListener("click",()=>document.title="span clicked"); document.getElementById("rx").addEventListener("click",()=>document.title="div clicked")</script>
+</body></html>

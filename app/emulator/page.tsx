@@ -7,6 +7,8 @@ import FormApp from "../../components/form-app";
 import PayNowFlow from "../../components/payNowFlow";
 import SocialMediaApp from "../../components/socialMediaApp";
 import SettingsApp from "@/components/settings";
+import GazeDebugPanel from "@/components/gaze/GazeDebugPanel";
+import { GazeProvider } from "@/lib/gaze/GazeProvider";
 
 type AppId = "forms" | "uogBank" | "socialMedia" | "settings";
 
@@ -287,6 +289,16 @@ function HomeScreen({ onOpen }: { onOpen: (id: AppId) => void }) {
 /* ------------------------------------------------------------------ */
 
 export default function EmulatorPage() {
+  // Gaze is scoped to /emulator: the provider mounts (and cleans up) with this page.
+  return (
+    <GazeProvider>
+      <Emulator />
+      <GazeDebugPanel />
+    </GazeProvider>
+  );
+}
+
+function Emulator() {
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
 

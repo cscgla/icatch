@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party drop-in maintained by another engineer (read-only here).
+    "gazectl/**",
   ]),
 ]);
 

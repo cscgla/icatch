@@ -1,0 +1,23 @@
+# Core (required)
+mediapipe>=0.10.14
+opencv-python>=4.9
+numpy>=1.26
+PyQt6>=6.6
+pyautogui>=0.9.54
+websockets>=13
+# Windows desktop-app snapping (UI Automation)
+uiautomation>=2.0.20; sys_platform == "win32"
+psutil>=5.9
+pynput>=1.7          # only for --mouse test mode (F8 = blink)
+# Voice
+pyttsx3>=2.90
+sounddevice>=0.4.6
+faster-whisper>=1.0     # local speech-to-text; ~150 MB model downloads on first mic use
+# AI tiles
+anthropic>=2.17
+mss>=9.0
+Pillow>=10.0
+# Pretrained eye-appearance CNN (gazectl/appearance.py, ~3 ms/frame on CPU)
+onnxruntime>=1.17
+# Tests
+pytest>=8

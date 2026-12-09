@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+android/.gradle/
+android/**/build/
+android/gazecore/.gradle/
+android/**/local.properties
+android/local.properties
+.idea/
+*.iml
+desktop/data/
+
+_bundles/
+*.bundle
+desktop/build/
+desktop/dist/
