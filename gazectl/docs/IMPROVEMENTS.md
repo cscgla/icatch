@@ -82,3 +82,23 @@ A browser test (`web/e2e`) covers each kept feature.
 | Per-site dwell profile (dense site 1.3 s, big-button app 0.8 s) | dense: wrong 12.9% → 16.3%; big buttons: wrong 18.3% → 22.9%; no faster | dropped |
 | Blink / eyebrow confirm | false triggers need face data with blendshapes; none offline | not added |
 | Spoken feedback (speechSynthesis) and caregiver options in the toggle | no simulator metric; same as the desktop's kept item 19/20 | kept (speech off) |
+
+## Round 6: hardening and accessibility
+
+| item | measured | result |
+|---|---|---|
+| Tracker in a Web Worker (`web/src/worker.js`), with a fallback to the main thread | `web/tools/perf.mjs`, real face frames (dataset photos as a fake camera, headless Chrome, CPU delegate): main-thread time per frame 22.1 ms → 1.4 ms (max 42 → 4.6 ms); page main-thread busy 100% → 6% | kept |
+| Idle rate: 15 frames/s after 2 s without a face; the first face frame returns to full rate (unlike the desktop's dropped CPU saver, it never slows tracking while a face is there or while paused) | frames processed with no face: 44 → 13.4 /s; with a face unchanged (26.5 /s) | kept |
+| Camera unplugged or permission revoked | browser test: clear message, camera released, no dead cursor; turns back on by itself when a camera appears (`devicechange`) | kept |
+| Back from another tab | dwell and fixation reset, so eye movement elsewhere can't finish a click | kept |
+| Desktop gaze stream dropped | browser test: "Reconnecting…", then back on; with source "auto", falls back to the camera after 3 tries | kept |
+| Desktop: choose the monitor (`Settings.screen`); clicks use that monitor's origin and scale (Qt 6 positions are native px) | unit test with a 150% second monitor; per-monitor DPI awareness was already on; sleep/wake is covered by the existing tracker watchdog (#18) | kept |
+| Android: MediaPipe GPU delegate, falling back to CPU | emulator: GPU unavailable there → "face landmarker on CPU" (no crash) | kept |
+| Android: battery mode (battery saver on, or ≤15% and not charging → 15 fps) | emulator: battery saver on → "battery mode on (15 fps)", off → "off (30 fps)"; real battery not measured (emulator only) | kept |
+| Android: START_STICKY foreground service | emulator: app process killed → service recreated, landmarker restarted | kept |
+| WCAG 2.2 AA (axe-core in Playwright) on the switch, controls, menu, keyboard, Confirm | 0 violations | kept as a test |
+| Screen readers: selections and panels announced in the live region, even with speech off | browser test | kept |
+| Reduced motion, right-to-left pages, EN / 中文 / Malay / Tamil (machine-drafted, docs/I18N.md) | browser tests | kept |
+
+The desktop's `tests/test_extension.py` also failed before this round's changes (checked
+with the changes stashed); it is not caused by them.

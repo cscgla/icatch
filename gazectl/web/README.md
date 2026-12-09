@@ -116,3 +116,22 @@ npm run demo        # http://localhost:5173 — sample clinic site with the togg
 npm test            # 15 unit tests (calibration, smoothing, snapping, dwell)
 npm run e2e         # Playwright, 7 tests: fake camera + mocked desktop stream (no real gaze)
 ```
+
+## Bundlers
+
+The tracker runs in a module Web Worker (`new Worker(new URL("./worker.js", import.meta.url), { type: "module" })`).
+Next.js and webpack handle this as-is. With Vite, set `worker: { format: "es" }` in `vite.config.js`.
+If the worker can't start, GazeCtl falls back to running on the page's main thread.
+
+## Options added in 0.7
+
+| option | default | what it does |
+|---|---|---|
+| `confirmRisky` | `true` | Pay / Send / Delete… show Confirm / Cancel tiles before they run |
+| `picker` | `true` | Small links close together show "Which one?" as big tiles |
+| `keyboard` | `true` | Text fields open the gaze keyboard (letter groups, word prediction, learns your words) |
+| `reading` | `false` | Reading mode: the page scrolls while you read at the bottom |
+| `speak` | `false` | Says what was selected (speechSynthesis) |
+| `eyeModel` | `true` | BlazeGaze eye model in the browser (more accurate; needs the assets from copy-assets) |
+| `worker` | `true` | Tracker in a Web Worker |
+| `lang` | page / browser | `"en"`, `"zh"`, `"ms"` or `"ta"` (see docs/I18N.md) |

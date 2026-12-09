@@ -266,3 +266,29 @@ test("caregiver options: checkboxes saved and applied", async ({ page }) => {
   await t.getByLabel("Ask before Pay, Send, Delete…").uncheck({ force: true });
   expect(await page.evaluate(() => [GazeCtl.opts.speak, GazeCtl.opts.confirmRisky, localStorage.getItem("gazectl.opt.speak")])).toEqual([true, false, "1"]);
 });
+
+// ---- hardening
+test("desktop stream drops: Reconnecting…, then back on by itself", async ({ page }) => {
+  let sockets = 0, first;
+  await page.routeWebSocket("ws://127.0.0.1:8766/gaze", (ws) => {
+    sockets++;
+    ws.send(JSON.stringify({ type: "hello", app: "gazectl", version: "0.6.0", hz: 30 }));
+    if (!first) first = ws;
+  });
+  await page.goto("/");
+  await page.evaluate(() => GazeCtl.enable({ source: "desktop" }));
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on");
+  await first.close();
+  await expect.poll(() => page.evaluate(() => GazeCtl.state), { timeout: 4000 }).toBe("reconnecting");
+  await expect.poll(() => page.evaluate(() => GazeCtl.state), { timeout: 8000 }).toBe("on");
+});
+
+test("camera unplugged or blocked: clear message, camera released, no dead cursor", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.setItem("gazectl.calibration", JSON.stringify({ mx: { w: [600, 0, 0], mean: [0, 0], std: [1, 1] }, my: { w: [400, 0, 0], mean: [0, 0], std: [1, 1] }, cvPx: 80, earOpen: 0.3 })); });
+  await page.evaluate(() => GazeCtl.enable({ source: "camera" }));
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 30000 });
+  await page.evaluate(() => { const t = GazeCtl.stream.getVideoTracks()[0]; t.stop(); t.dispatchEvent(new Event("ended")); });
+  await expect.poll(() => page.evaluate(() => GazeCtl.state)).toBe("error");
+  expect(await page.evaluate(() => [GazeCtl.stream, document.querySelectorAll("[data-gazectl-ui]").length])).toEqual([null, 0]);
+});
