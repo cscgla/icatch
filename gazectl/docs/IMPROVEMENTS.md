@@ -64,3 +64,21 @@ the eye model never saw in training.
 
 Desktop: it already runs geo+cnn+lu, click-learning and the personal head (3.0°, 124 px
 after moving). The re-aim was a loss on the web, so it was not tried there.
+
+## Round 5: desktop features in the web SDK
+
+Simulator: `web/tools/sim.mjs`, the web counterpart of the desktop's `select_sim`, `zoom_sim`
+and `reading_sim`. It runs the SDK's own selection code; only the eye tracker is replaced,
+by a gaze model sized to the web's measured error (111 px median, round 4). 6 seeds each.
+A browser test (`web/e2e`) covers each kept feature.
+
+| feature | before → after | kept? |
+|---|---|---|
+| Confirm / Cancel tile for Pay, Send, Delete… (replaces 2× dwell) | accidental payments 0.73 → 0 /min; an intended payment takes 3.48 → 3.79 s | kept (on) |
+| "Which one?" picker for links too close together | right link 16% → 70%, wrong link 84% → 13% (2.4% more timeouts), 1.7 → 3.4 s per right click | kept (on) |
+| One-step group keyboard + prediction (vs plain letter keys with the same predictions) | new sentences 2.76 → 4.35 wpm, false selections 13.6 → 9.6 /min | kept (on) |
+| Personal word and phrase learning | repeated sentences 4.13 → 5.65 wpm | kept |
+| Reading mode | time spent scrolling instead of reading, 120 lines: 15.4 s → 0; total 5.11 → 4.85 min | kept (off until turned on) |
+| Per-site dwell profile (dense site 1.3 s, big-button app 0.8 s) | dense: wrong 12.9% → 16.3%; big buttons: wrong 18.3% → 22.9%; no faster | dropped |
+| Blink / eyebrow confirm | false triggers need face data with blendshapes; none offline | not added |
+| Spoken feedback (speechSynthesis) and caregiver options in the toggle | no simulator metric; same as the desktop's kept item 19/20 | kept (speech off) |

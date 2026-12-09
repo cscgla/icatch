@@ -239,7 +239,7 @@ export class Dwell {
     }
     // eyes travelling, not resting: the ring neither fills nor resets
     if (!fixating) { this.since += t - prev; return null; }
-    const need = target.repeat && this.lastId === target.id ? Dwell.REPEAT_S : this.dwellS * (target.risky ? 2 : 1);
+    const need = target.repeat && this.lastId === target.id ? Dwell.REPEAT_S : this.dwellS * (target.dwellMul ?? (target.risky ? 2 : 1));
     this.progress = Math.min(1, (t - this.since) / need);
     if (this.progress < 1) return null;
     this.cool = t + (target.repeat ? 0 : this.cooldownS);

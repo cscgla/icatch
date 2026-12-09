@@ -13,6 +13,13 @@ const STATUS = {
   error: "Could not start",
 };
 
+const FLAGS = [
+  ["confirmRisky", "Ask before Pay, Send, Delete…"], ["picker", "“Which one?” for links close together"],
+  ["keyboard", "Gaze keyboard for text fields"], ["reading", "Reading mode (scroll while reading)"], ["speak", "Speak what is selected"],
+];
+const FLAG_DEFAULT = { confirmRisky: true, picker: true, keyboard: true, reading: false, speak: false };
+function flag(k) { try { const v = localStorage.getItem("gazectl.opt." + k); return v == null ? FLAG_DEFAULT[k] : v === "1"; } catch { return FLAG_DEFAULT[k]; } }
+
 // Server-side rendering (Next.js) evaluates this module where HTMLElement does not
 // exist; the element is only defined in the browser (customElements check below).
 const Base = typeof HTMLElement === "undefined" ? class {} : HTMLElement;
@@ -61,6 +68,7 @@ export class GazeCtlToggle extends Base {
         </select></p>
         <p><label for="dw" style="font-weight:400;font-size:1em">Dwell time:</label>
         <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> seconds</p>
+        ${FLAGS.map(([k, label]) => `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="${k}"> ${label}</label></p>`).join("")}
       </details>`;
     const $ = (id) => root.getElementById(id);
     this.sw = $("sw"); this.st = $("st"); this.acts = $("acts");
@@ -68,6 +76,13 @@ export class GazeCtlToggle extends Base {
       $("src").value = localStorage.getItem("gazectl.source.choice") || this.getAttribute("source") || "auto";
       $("dw").value = localStorage.getItem("gazectl.dwell") || this.getAttribute("dwell") || "1.0";
     } catch {}
+    // Caregiver settings: saved in this browser, applied at once and on every start.
+    root.querySelectorAll("input[data-flag]").forEach((cb) => {
+      const k = cb.dataset.flag;
+      cb.checked = flag(k);
+      cb.onchange = () => { try { localStorage.setItem("gazectl.opt." + k, cb.checked ? "1" : "0"); } catch {}
+        GazeCtl.configure({ [k]: cb.checked }); if (k === "reading" && GazeCtl.isEnabled()) GazeCtl._setReading(cb.checked); };
+    });
     $("src").onchange = (e) => { try { localStorage.setItem("gazectl.source.choice", e.target.value); } catch {} };
     $("dw").onchange = (e) => { try { localStorage.setItem("gazectl.dwell", e.target.value); } catch {} if (GazeCtl.dwell) GazeCtl.dwell.dwellS = +e.target.value; };
     $("recal").onclick = () => GazeCtl.calibrate();
@@ -86,7 +101,7 @@ export class GazeCtlToggle extends Base {
   async toggle() {
     if (GazeCtl.isEnabled()) return GazeCtl.disable();
     try {
-      await GazeCtl.enable({ source: this._src?.value || "auto", dwell: +(this._dw?.value || 1) });
+      await GazeCtl.enable({ source: this._src?.value || "auto", dwell: +(this._dw?.value || 1), ...Object.fromEntries(FLAGS.map(([k]) => [k, flag(k)])) });
     } catch { /* shown via the state event */ }
   }
 

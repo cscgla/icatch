@@ -8,6 +8,9 @@ export interface GazeOptions {
   wasmPath?: string; modelPath?: string; streamUrl?: string; dots?: number;
   /** BlazeGaze eye model in the browser (default true; falls back to landmarks only). */
   eyeModel?: boolean; eyeModelPath?: string;
+  /** Confirm tile for Pay/Send/Delete (default true), "Which one?" picker for crowded links
+   *  (true), gaze keyboard for text fields (true), reading mode (false), spoken feedback (false). */
+  confirmRisky?: boolean; picker?: boolean; keyboard?: boolean; reading?: boolean; speak?: boolean;
   /** Show the ▲ ▼ scroll tiles at the right edge (default true). */
   scrollStrip?: boolean;
 }

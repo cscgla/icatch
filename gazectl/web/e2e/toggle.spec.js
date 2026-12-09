@@ -192,3 +192,77 @@ test("eye model loads from the self-hosted assets and runs in the browser", asyn
   });
   expect(r).toEqual([2, 16]);
 });
+
+// ---- desktop features brought to the web (one test each, simulated gaze via the stream)
+async function eyesOn(page, setup) {
+  await mockStream(page);
+  await page.goto("/");
+  const sw = await openSettings(page);
+  await sw.click();
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 15000 });
+  await page.getByRole("button", { name: "Close" }).click();
+  if (setup) await page.evaluate(setup);
+  await page.waitForTimeout(700);   // the target scan runs every 0.5 s
+}
+
+test("risky button: Confirm tile before it runs; Cancel does nothing", async ({ page }) => {
+  await eyesOn(page, () => { const b = document.createElement("button"); b.id = "pay"; b.textContent = "Pay now"; b.style.cssText = "position:fixed;left:400px;top:420px;width:220px;height:100px"; b.onclick = () => (window.paid = (window.paid || 0) + 1); document.body.append(b); });
+  await lookAt(page, page.locator("#pay"));
+  const dlg = page.getByRole("dialog", { name: "Pay now?" });
+  await expect(dlg).toBeVisible({ timeout: 4000 });
+  await lookAt(page, dlg.getByRole("button", { name: "Cancel" }));
+  await expect(dlg).toBeHidden({ timeout: 4000 });
+  expect(await page.evaluate(() => window.paid || 0)).toBe(0);
+  await lookAt(page, page.locator("#pay"));
+  await lookAt(page, page.getByRole("dialog", { name: "Pay now?" }).getByRole("button", { name: "Confirm: Pay now" }));
+  await expect.poll(() => page.evaluate(() => window.paid || 0), { timeout: 4000 }).toBe(1);
+});
+
+test("links too close together: Which one? picker clicks the chosen link", async ({ page }) => {
+  await eyesOn(page, () => {
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;inset:0;z-index:5;background:#fff;padding:300px;font:14px system-ui";   // covers the demo page
+    box.innerHTML = ["Alpha", "Bravo", "Charlie"].map((n) => `<a href="#${n}" style="display:block;line-height:20px">${n} news</a>`).join("");
+    document.body.append(box);
+  });
+  await lookAt(page, page.getByRole("link", { name: "Bravo news" }));
+  const dlg = page.getByRole("dialog", { name: "Which one?" });
+  await expect(dlg).toBeVisible({ timeout: 4000 });
+  await lookAt(page, dlg.getByRole("button", { name: "Charlie news" }));
+  await expect(page).toHaveURL(/#Charlie/, { timeout: 4000 });
+});
+
+test("gaze keyboard: groups decode a word, Done fills the field and is learned", async ({ page }) => {
+  await eyesOn(page, () => { const i = document.createElement("input"); i.id = "gzmsg"; i.style.cssText = "position:fixed;left:300px;top:400px;width:400px;height:80px"; document.body.append(i); });
+  await lookAt(page, page.locator("#gzmsg"));
+  const kb = page.getByRole("dialog", { name: "Keyboard" });
+  await expect(kb).toBeVisible({ timeout: 4000 });
+  // "no" = group N S H R D, then group E T A O I
+  await lookAt(page, kb.getByRole("button", { name: "N S H R D" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await lookAt(page, kb.getByRole("button", { name: "E T A O I" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await lookAt(page, kb.getByRole("button", { name: "space" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await expect(kb.locator(".gz-typed")).toHaveText(/^\w{2} ▏$/);
+  await lookAt(page, kb.getByRole("button", { name: "Done" }));
+  await expect(page.locator("#gzmsg")).toHaveValue(/^\w{2}$/, { timeout: 4000 });
+  expect(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("gazectl.words")).user).length)).toBe(1);
+});
+
+test("reading mode: resting the eyes at the bottom scrolls the page", async ({ page }) => {
+  await eyesOn(page, () => { const d = document.createElement("div"); d.style.height = "6000px"; document.querySelector("main").append(d);
+    const b = document.createElement("div"); b.id = "bottom"; b.style.cssText = "position:fixed;bottom:30px;left:45%;width:10px;height:10px"; document.body.append(b); });
+  await page.evaluate(() => GazeCtl._setReading(true));
+  await lookAt(page, page.locator("#bottom"));
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 6000 }).toBeGreaterThan(100);
+});
+
+test("caregiver options: checkboxes saved and applied", async ({ page }) => {
+  await page.goto("/");
+  await openSettings(page);
+  const t = page.locator("gazectl-toggle");
+  await t.locator("summary", { hasText: "Options" }).click();
+  await t.getByLabel("Speak what is selected").check({ force: true });   // inside a scrolling settings panel
+  await t.getByLabel("Ask before Pay, Send, Delete…").uncheck({ force: true });
+  expect(await page.evaluate(() => [GazeCtl.opts.speak, GazeCtl.opts.confirmRisky, localStorage.getItem("gazectl.opt.speak")])).toEqual([true, false, "1"]);
+});

@@ -7,6 +7,7 @@
 //
 // Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
 // local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
+import { Predictor, KEY_GROUPS, ReadingScroller, crowded } from "./parity.js";
 import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median } from "./core.js";
 
 const CANCELLED = new Error("cancelled");
@@ -29,6 +30,12 @@ const DEFAULTS = {
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
+  // Desktop features on the web, each measured with tools/sim.mjs (docs/IMPROVEMENTS.md):
+  confirmRisky: true,           // Pay/Send/Delete... ask Confirm / Cancel (false pays 0.73 -> 0 /min)
+  picker: true,                 // links too close together: "Which one?" big tiles (right 16% -> 70%)
+  keyboard: true,               // gaze keyboard for text fields (one-step groups + prediction)
+  reading: false,               // reading mode: scrolls when you read at the bottom (menu toggles it)
+  speak: false,                 // say what was selected (speechSynthesis)
 };
 
 /** Every eye movement and what the web version does with it, exactly as implemented
@@ -63,7 +70,9 @@ export function collectTargets(root = document) {
     const top = document.elementFromPoint(cx, cy);
     if (top && top !== el && !el.contains(top) && !top.contains(el) && !top.closest("[data-gazectl-ui]")) continue;   // hidden under a modal
     const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-    out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, risky: RISKY.test(label) && label.split(/\s+/).length <= 4 });
+    const riskyLabel = RISKY.test(label) && label.split(/\s+/).length <= 4;
+    // with confirmRisky the Confirm tile is the guard, so the look itself is a normal one
+    out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, riskyLabel, risky: riskyLabel && !GazeCtl.opts.confirmRisky });
     if (out.length >= 400) break;
   }
   return out;
@@ -123,6 +132,7 @@ class GazeCtlImpl extends Emitter {
       this._check(gen);
       this.source = src;
       this._ui();
+      if (this.opts.reading) this._setReading(true);
       if (src === "camera") await this._startCamera(gen);
       this._check(gen);
       try { localStorage.setItem(PREF, "1"); localStorage.setItem(SRC, src); } catch {}
@@ -296,6 +306,10 @@ class GazeCtlImpl extends Emitter {
     this.snapped = p ? snap(p.x, p.y, tiles, radius, this.snapped) : null;
     // where the user was last reading (not on our tiles): the scroll arrows scroll that
     if (p && fixating && !String(this.snapped?.id).startsWith("gz:")) this.scrollAt = { x: p.x, y: p.y };
+    if (this.reader?.on && !this.menuEl && this.state === "on") {
+      const px = this.reader.update(t, p && fixating ? p.y : null);
+      if (px) (scrollerAt(this.scrollAt) ?? document.scrollingElement).scrollBy({ top: px, behavior: "smooth" });
+    }
     const hit = this.dwell.update(t, this.snapped, p?.x, p?.y, fixating);
     if (hit) this._select(hit);
     this._draw();
@@ -330,11 +344,80 @@ class GazeCtlImpl extends Emitter {
     if (t.id === "gz:openmenu") return this.openMenu();
     if (String(t.id).startsWith("gz:menu:")) return this._menuPick(+t.id.slice(8));
     const el = t.el;
+    // Links too close together for this gaze error: ask which one (sim: right 16% -> 70%)
+    if (this.opts.picker && !t.picked) {
+      const c = { x: t.x + t.w / 2, y: t.y + t.h / 2 }, near = crowded(c.x, c.y, this.targets, Math.max(60, Math.min(200, this.cal?.cvPx || 100)));
+      if (near.length >= 2 && Math.min(t.w, t.h) < 48) return this.openPanel("Which one?", [near.map((n) => ({ label: n.label || n.el.tagName.toLowerCase(), run: () => this._select({ ...n, picked: true }) })), [{ label: "Close" }]]);
+    }
+    // Pay / Send / Delete...: a Confirm tile instead of only a longer look (false pays 0.73 -> 0 /min)
+    if (this.opts.confirmRisky && t.riskyLabel && !t.confirmed)
+      return this.openPanel(`${t.label}?`, [[{ label: `Confirm: ${t.label}`, run: () => this._select({ ...t, picked: true, confirmed: true }) }, { label: "Cancel" }]]);
     this._learn(performance.now() / 1000, t);
+    this._say(t.label);
     this.emit("select", { element: el, label: t.label });
     el.focus?.({ preventScroll: true });
     const editable = el.matches("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true], select");
     if (!editable) el.click();
+    else if (this.opts.keyboard && !el.matches("select")) this.openKeyboard(el);
+  }
+
+  _say(text) {
+    if (!this.opts.speak || !text || typeof speechSynthesis === "undefined") return;
+    speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(String(text).slice(0, 120)));
+  }
+
+  /** A panel of big gaze tiles over the page (menu, pickers, confirm, keyboard).
+   *  rows: [[{label, run, keep, cls}]]; a tile without run just closes the panel. */
+  openPanel(title, rows, { header = "", page = "panel" } = {}) {
+    if (!this.ui) return;
+    this.closeMenu();
+    const m = (this.menuEl = document.createElement("div"));
+    m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title);
+    this.menu = rows.flat().map((it) => ({ run: () => {}, ...it }));
+    let i = 0;
+    const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    m.innerHTML = `<h2>${esc(title)}</h2>${header ? `<p class="gz-typed" aria-live="polite">${esc(header)}</p>` : ""}` +
+      rows.map((r) => `<div class="gz-tiles gz-row">${r.map((it) => `<button type="button" data-i="${i++}" class="${it.cls || ""}">${esc(it.label)}</button>`).join("")}</div>`).join("");
+    m.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => this._menuPick(+b.dataset.i)));
+    this.ui.append(m);
+    this.menuPage = page; this.snapped = null; this.dwell?.reset();
+    this.emit("menu", { open: true, page });
+  }
+
+  // ---------------------------------------------------------- keyboard
+  /** One-step group keyboard (desktop app's measured layout): each look at a letter group
+   *  adds it to the word and the word is decoded from the groups, as on a phone keypad;
+   *  predictions learn the user's own words and phrases. Sim, 10 held-out phrases:
+   *  2.76 wpm (plain letter keys) -> 4.35 wpm, false selections 13.6 -> 9.6 /min;
+   *  repeated phrases with learning 4.13 -> 5.65 wpm. */
+  openKeyboard(el, state = null) {
+    this.predictor ||= new Predictor({ get: () => { try { return JSON.parse(localStorage.getItem("gazectl.words") || "null"); } catch { return null; } },
+      set: (o) => { try { localStorage.setItem("gazectl.words", JSON.stringify(o)); } catch {} } });
+    const P = this.predictor, k = (this.kb = state || { el, text: el.value ?? el.textContent ?? "", seq: [], spell: null });
+    const redraw = () => this.openKeyboard(el, k), typed = k.text;
+    const accept = (w) => { k.text = typed.replace(/[\w']*$/, "") + w + " "; k.seq = []; redraw(); };
+    const opts = k.seq.length ? P.decode(typed, k.seq) : [...P.suggestPhrases(typed).map((p) => "“" + p + "”"), ...P.suggest(typed)].slice(0, 4);
+    const pred = opts.map((w) => ({ label: w, keep: true, cls: "gz-pred", run: () => w.startsWith("“") ? (k.text = w.slice(1, -1) + " ", k.seq = [], redraw()) : accept(w) }));
+    const back = { label: "⌫", keep: true, run: () => { if (k.seq.length) k.seq.pop(); else k.text = typed.slice(0, -1); redraw(); } };
+    let groups;
+    if (k.spell) groups = [[...k.spell].map((c) => ({ label: c.toUpperCase(), keep: true, run: () => { k.text += c; k.spell = null; redraw(); } }))];
+    else {
+      const g = KEY_GROUPS.map((gr) => ({ label: gr.toUpperCase().split("").join(" "), keep: true, run: () => { if (k.spelling) { k.spell = gr; } else k.seq.push(gr); redraw(); } }));
+      groups = [g.slice(0, 3), g.slice(3)];
+    }
+    const best = k.seq.length ? P.decode(typed, k.seq, 1)[0] || "?".repeat(k.seq.length) : "";
+    const done = () => {
+      const text = k.text.trim();
+      if ("value" in el) { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      else el.textContent = text;
+      if (text) P.learn(text);
+      this.kb = null; this._say(text);
+    };
+    this.openPanel("Keyboard", [pred.concat(back), ...groups, [
+      { label: "space", keep: true, run: () => { k.text = typed + (k.seq.length ? (P.decode(typed, k.seq, 1)[0] || "") : "") + " "; k.seq = []; redraw(); } },
+      { label: k.spelling ? "Words" : "Spell…", keep: true, run: () => { k.spelling = !k.spelling; k.seq = []; k.spell = null; redraw(); } },
+      { label: "Done", run: done }, { label: "Close", run: () => (this.kb = null) },
+    ]], { header: (typed + best || "Type with your eyes…") + "▏", page: "keyboard" });
   }
 
   // ---------------------------------------------------------- menu
@@ -343,6 +426,7 @@ class GazeCtlImpl extends Emitter {
     const se = document.scrollingElement;
     return [
       ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
+      [this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
       ["Forward", () => history.forward()],
       ["Top of page", () => se.scrollTo({ top: 0, behavior: "smooth" })],
       ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: "smooth" })],
@@ -356,6 +440,10 @@ class GazeCtlImpl extends Emitter {
       ["Close menu", () => {}],
     ].filter((i) => !i[2]).map(([label, run, , keep]) => ({ label, run, keep }));
   }
+
+  /** Reading mode (desktop #11, sim: 15.4 s of not-reading per 120 lines -> 0): the page
+   *  scrolls a third of a screen after the gaze rests 0.8 s in the bottom third. */
+  _setReading(on) { (this.reader ||= new ReadingScroller(innerHeight)).on = on; this.reader.h = innerHeight; this.opts.reading = on; }
 
   _setDwell(d) {
     const v = Math.min(3, Math.max(0.5, Math.round(((this.dwell?.dwellS ?? 1) + d) * 10) / 10));
@@ -481,6 +569,8 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
         [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
+        [data-gazectl-ui] .gz-typed{font:600 28px system-ui;background:#fff;color:#111;padding:10px 16px;border-radius:10px;margin:0 0 8px}
+        [data-gazectl-ui] .gz-tiles button.gz-pred{background:#2b5a3a}
         [data-gazectl-ui] .gz-menu table{border-collapse:collapse;width:100%;font-size:20px}
         [data-gazectl-ui] .gz-menu th,[data-gazectl-ui] .gz-menu td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #fff3}
         [data-gazectl-ui] .gz-menu th{width:38%;color:#ffd400}
