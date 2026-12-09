@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import HackathonNotice from "@/components/hackathon-notice";
 
 const navLinks = [
   { label: "Demos", href: "/demos" },
@@ -44,18 +45,16 @@ export default function Nav() {
             ))}
           </div>
           <div className="flex items-center gap-3.5 sm:gap-6">
-            <Link
-              href="#accessibility"
+            <HackathonNotice
+              topic="Accessibility"
               className="text-[13px] font-medium text-slate-700 hover:text-ink sm:text-sm"
-            >
-              Accessibility
-            </Link>
-            <Link
-              href="#help"
+            />
+            <HackathonNotice
+              topic="Help centre"
               className="text-[13px] font-medium text-slate-700 hover:text-ink sm:text-sm"
             >
               Help<span className="hidden sm:inline"> centre</span>
-            </Link>
+            </HackathonNotice>
           </div>
         </div>
       </div>

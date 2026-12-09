@@ -23,14 +23,17 @@ const questions: Question[] = [
   {
     key: "name",
     label: "Full name",
-    saved: ["Tan Ah Kow"],
+    saved: ["Tan Ah Chen"],
     customLabel: "Type a different name",
     inputPlaceholder: "Type your name",
   },
   {
     key: "address",
     label: "Address",
-    saved: ["Blk 123 Ang Mo Kio Ave 3, #05-67", "10 Tampines Central 1, #12-01"],
+    saved: [
+      "Blk 123 Ang Mo Kio Ave 3, #05-67",
+      "10 Tampines Central 1, #12-01",
+    ],
     customLabel: "Type a different address",
     inputPlaceholder: "Type your address",
   },
@@ -53,7 +56,11 @@ const HOLD_MS = 1500;
 /* Hold-to-continue timer                                              */
 /* ------------------------------------------------------------------ */
 
-function useHold(onComplete: () => void, enabled: boolean, holdMs: number = HOLD_MS) {
+function useHold(
+  onComplete: () => void,
+  enabled: boolean,
+  holdMs: number = HOLD_MS,
+) {
   const [progress, setProgress] = useState(0);
   const raf = useRef<number | null>(null);
 
@@ -114,8 +121,11 @@ function RadioOption({
       onPointerEnter={begin}
       onPointerLeave={cancel}
       onPointerCancel={cancel}
-      className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold leading-snug text-[#0B1F4B] ${checked ? "border-2 border-[#1F4FD8]" : "border border-[#C9D3EA] hover:border-[#1F4FD8]/60"
-        }`}
+      className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold leading-snug text-[#0B1F4B] ${
+        checked
+          ? "border-2 border-[#1F4FD8]"
+          : "border border-[#C9D3EA] hover:border-[#1F4FD8]/60"
+      }`}
     >
       <input
         type="radio"
@@ -135,7 +145,14 @@ function RadioOption({
           <span className="h-2.5 w-2.5 rounded-full bg-[#1F4FD8]" />
         </span>
       ) : progress > 0 ? (
-        <GazeRing size={20} progress={progress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} className="flex-none" />
+        <GazeRing
+          size={20}
+          progress={progress}
+          color="#1F4FD8"
+          track="#C9D3EA"
+          strokeWidth={2.5}
+          className="flex-none"
+        />
       ) : (
         <span
           aria-hidden
@@ -170,17 +187,24 @@ function QuestionCard({
   return (
     <div
       ref={cardRef}
-      className={`rounded-2xl p-3 ${active ? "border-2 border-[#1F4FD8] bg-[#EAF0FF]" : "border border-[#C9D3EA] bg-white"
-        }`}
+      className={`rounded-2xl p-3 ${
+        active
+          ? "border-2 border-[#1F4FD8] bg-[#EAF0FF]"
+          : "border border-[#C9D3EA] bg-white"
+      }`}
     >
-      <label htmlFor={active && isCustom ? inputId : undefined} className="block text-[13px] font-bold text-[#0B1F4B]">
+      <label
+        htmlFor={active && isCustom ? inputId : undefined}
+        className="block text-[13px] font-bold text-[#0B1F4B]"
+      >
         {q.label} <span className="text-[#B42318]">*</span>
       </label>
 
       {/* Answer line */}
       <div
-        className={`mt-2 flex items-center justify-between gap-2 border-b-2 pb-1.5 text-sm ${active ? "border-[#1F4FD8]" : "border-[#4B5563]"
-          }`}
+        className={`mt-2 flex items-center justify-between gap-2 border-b-2 pb-1.5 text-sm ${
+          active ? "border-[#1F4FD8]" : "border-[#4B5563]"
+        }`}
       >
         {active && isCustom ? (
           <input
@@ -194,18 +218,31 @@ function QuestionCard({
             className="min-w-0 flex-1 bg-transparent text-[#0B1F4B] outline-none placeholder:text-[#4B5563]"
           />
         ) : (
-          <span className={`truncate ${state === "upcoming" || !value ? "text-[#4B5563]" : "text-[#0B1F4B]"}`}>
+          <span
+            className={`truncate ${state === "upcoming" || !value ? "text-[#4B5563]" : "text-[#0B1F4B]"}`}
+          >
             {state === "upcoming" || !value ? "Your answer" : value}
           </span>
         )}
         {active && (
-          <GazeRing size={22} progress={ringProgress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} className="flex-none" />
+          <GazeRing
+            size={22}
+            progress={ringProgress}
+            color="#1F4FD8"
+            track="#C9D3EA"
+            strokeWidth={2.5}
+            className="flex-none"
+          />
         )}
       </div>
 
       {/* Options */}
       {active && (
-        <div className="mt-3 flex flex-col gap-2" role="radiogroup" aria-label={q.label}>
+        <div
+          className="mt-3 flex flex-col gap-2"
+          role="radiogroup"
+          aria-label={q.label}
+        >
           {q.saved.map((s, i) => (
             <RadioOption
               key={s}
@@ -243,7 +280,13 @@ function BackButton({ onBack }: { onBack: () => void }) {
       }}
       className="flex h-12 w-20 flex-none items-center justify-center gap-1.5 rounded-xl border border-[#C9D3EA] bg-white text-sm font-bold hover:bg-[#EAF0FF]"
     >
-      <GazeRing size={18} progress={progress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} />
+      <GazeRing
+        size={18}
+        progress={progress}
+        color="#1F4FD8"
+        track="#C9D3EA"
+        strokeWidth={2.5}
+      />
       Back
     </button>
   );
@@ -265,7 +308,13 @@ function DoneButton({ onDone }: { onDone: () => void }) {
       }}
       className="m-4 flex h-12 touch-none select-none items-center justify-center gap-2 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white transition-transform duration-200 hover:scale-105"
     >
-      <GazeRing size={20} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
+      <GazeRing
+        size={20}
+        progress={progress}
+        color="#fff"
+        track="rgba(255,255,255,0.35)"
+        strokeWidth={2.5}
+      />
       Done
     </button>
   );
@@ -320,16 +369,30 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
         <Notch />
         <div className="flex flex-1 flex-col items-center justify-center text-center p-4">
           <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-green-600">
-            <svg viewBox="0 0 24 24" className="h-7 w-7 text-green-600" fill="none" stroke="currentColor" strokeWidth={3}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="m5 13 4 4L19 7" />
+            <svg
+              viewBox="0 0 24 24"
+              className="h-7 w-7 text-green-600"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={3}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="m5 13 4 4L19 7"
+              />
             </svg>
           </span>
           <h2 className="mt-4 text-xl font-bold">Details updated</h2>
-          <p className="mt-1 text-sm text-[#4B5563]">Your form has been submitted.</p>
+          <p className="mt-1 text-sm text-[#4B5563]">
+            Your form has been submitted.
+          </p>
           <dl className="mt-5 w-full space-y-2 rounded-2xl border border-[#C9D3EA] bg-white p-3 text-left text-sm">
             {questions.map((question) => (
               <div key={question.key}>
-                <dt className="text-xs font-bold text-[#4B5563]">{question.label}</dt>
+                <dt className="text-xs font-bold text-[#4B5563]">
+                  {question.label}
+                </dt>
                 <dd className="font-semibold">{valueOf(question)}</dd>
               </div>
             ))}
@@ -350,8 +413,12 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
           <div className="h-1.5 bg-[#1F4FD8]" />
           <div className="px-3 py-2.5">
             <h1 className="text-xl font-bold">Update details</h1>
-            <p className="mt-0.5 text-xs text-[#4B5563]">Check your saved details before you submit.</p>
-            <p className="mt-1 text-[11px] font-bold text-[#B42318]">* Required</p>
+            <p className="mt-0.5 text-xs text-[#4B5563]">
+              Check your saved details before you submit.
+            </p>
+            <p className="mt-1 text-[11px] font-bold text-[#B42318]">
+              * Required
+            </p>
           </div>
         </div>
 
@@ -362,7 +429,9 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
               answer={answers[question.key]}
               state={i === step ? "active" : i < step ? "done" : "upcoming"}
               ringProgress={progress}
-              onChange={(next) => setAnswers((prev) => ({ ...prev, [question.key]: next }))}
+              onChange={(next) =>
+                setAnswers((prev) => ({ ...prev, [question.key]: next }))
+              }
               cardRef={i === step ? activeRef : undefined}
             />
           </div>
@@ -401,7 +470,13 @@ export default function FormApp({ onExit }: { onExit: () => void }) {
             onContextMenu={(e) => e.preventDefault()}
             className="flex h-12 flex-1 touch-none select-none items-center justify-center gap-2 rounded-xl bg-[#0B1F4B] text-sm font-bold text-white transition-transform duration-200 enabled:hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <GazeRing size={20} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
+            <GazeRing
+              size={20}
+              progress={progress}
+              color="#fff"
+              track="rgba(255,255,255,0.35)"
+              strokeWidth={2.5}
+            />
             {last ? "Look to submit" : "Look to continue"}
           </button>
         </div>

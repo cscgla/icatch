@@ -20,7 +20,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import GazeRing from "./gaze-ring";
 import Notch from "@/app/emulator/notch";
 
-type Screen = "home" | "transfer" | "amount" | "comment" | "cancel" | "done" | "scan";
+type Screen =
+  | "home"
+  | "transfer"
+  | "amount"
+  | "comment"
+  | "cancel"
+  | "done"
+  | "scan";
 
 const PHRASES = ["Thank you", "Lunch", "Rent", "Family", "Clear comment"];
 
@@ -81,7 +88,9 @@ function AccountRow() {
   return (
     <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">
       <span className="h-7 w-7 shrink-0 rounded-full bg-blue-600" />
-      <span className="flex-1 text-sm font-bold text-slate-900">POSB Everyday Savings</span>
+      <span className="flex-1 text-sm font-bold text-slate-900">
+        UOG Everyday Savings
+      </span>
       <span className="text-xs text-slate-400">SGD</span>
     </div>
   );
@@ -95,7 +104,9 @@ function RecipientRow() {
       </span>
       <span className="flex-1">
         <span className="block text-sm font-bold text-slate-900">Abhishek</span>
-        <span className="block text-xs text-slate-500">MOBILE, +65 XXXX1234</span>
+        <span className="block text-xs text-slate-500">
+          MOBILE, +65 XXXX1234
+        </span>
       </span>
       <span className="rounded-md border border-purple-400 px-2 py-0.5 text-[10px] font-semibold text-purple-600">
         PAYNOW
@@ -104,7 +115,13 @@ function RecipientRow() {
   );
 }
 
-function AmountSummary({ amount, limit = "1000" }: { amount: string; limit?: string }) {
+function AmountSummary({
+  amount,
+  limit = "1000",
+}: {
+  amount: string;
+  limit?: string;
+}) {
   return (
     <div className="bg-[#0f1f3d] px-4 py-5 text-white">
       <p className="text-xs text-slate-300">You send</p>
@@ -114,7 +131,13 @@ function AmountSummary({ amount, limit = "1000" }: { amount: string; limit?: str
   );
 }
 
-function IcatchPanel({ hint, children }: { hint: string; children: React.ReactNode }) {
+function IcatchPanel({
+  hint,
+  children,
+}: {
+  hint: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="rounded-2xl bg-blue-50 p-3">
       <p className="mb-2 text-xs">
@@ -151,11 +174,24 @@ function GazeTarget({
         cancel();
         onSelect();
       }}
-      className={`flex w-full items-center gap-3 rounded-2xl border bg-white px-3 py-3 text-left border-slate-200 ${danger ? "hover:border-red-600 hover:ring-1 hover:ring-red-600" : "hover:border-blue-600 hover:ring-1 hover:ring-blue-600"
-        }`}
+      className={`flex w-full items-center gap-3 rounded-2xl border bg-white px-3 py-3 text-left border-slate-200 ${
+        danger
+          ? "hover:border-red-600 hover:ring-1 hover:ring-red-600"
+          : "hover:border-blue-600 hover:ring-1 hover:ring-blue-600"
+      }`}
     >
-      <GazeRing size={22} progress={progress} color={danger ? "#dc2626" : "#1F4FD8"} track="#C9D3EA" strokeWidth={2.5} />
-      <span className={`text-base font-bold ${danger ? "text-red-600" : "text-slate-900"}`}>{label}</span>
+      <GazeRing
+        size={22}
+        progress={progress}
+        color={danger ? "#dc2626" : "#1F4FD8"}
+        track="#C9D3EA"
+        strokeWidth={2.5}
+      />
+      <span
+        className={`text-base font-bold ${danger ? "text-red-600" : "text-slate-900"}`}
+      >
+        {label}
+      </span>
     </button>
   );
 }
@@ -176,14 +212,26 @@ function GazeBack({ onSelect }: { onSelect: () => void }) {
       }}
       className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-base font-bold text-slate-900 hover:border-blue-600 hover:ring-1 hover:ring-blue-600"
     >
-      <GazeRing size={22} progress={progress} color="#1F4FD8" track="#C9D3EA" strokeWidth={2.5} />
+      <GazeRing
+        size={22}
+        progress={progress}
+        color="#1F4FD8"
+        track="#C9D3EA"
+        strokeWidth={2.5}
+      />
       Back
     </button>
   );
 }
 
 /** The success-screen "Done" button: fills on hover, then fires when full. */
-function DoneButton({ onDone, dwellMs = 1500 }: { onDone: () => void; dwellMs?: number }) {
+function DoneButton({
+  onDone,
+  dwellMs = 1500,
+}: {
+  onDone: () => void;
+  dwellMs?: number;
+}) {
   const { progress, begin, cancel } = useHold(onDone, true, dwellMs);
   return (
     <button
@@ -198,15 +246,28 @@ function DoneButton({ onDone, dwellMs = 1500 }: { onDone: () => void; dwellMs?: 
       }}
       className="flex h-12 w-full touch-none select-none items-center justify-center gap-3 rounded-xl bg-[#0f1f3d] text-sm font-bold text-white transition-transform duration-150 hover:scale-105"
     >
-      <GazeRing size={22} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
+      <GazeRing
+        size={22}
+        progress={progress}
+        color="#fff"
+        track="rgba(255,255,255,0.35)"
+        strokeWidth={2.5}
+      />
       Done
     </button>
   );
 }
 
-
 /** The dark bottom bar: hold to complete. */
-function HoldBar({ label, seconds, onComplete }: { label: string; seconds: number; onComplete: () => void }) {
+function HoldBar({
+  label,
+  seconds,
+  onComplete,
+}: {
+  label: string;
+  seconds: number;
+  onComplete: () => void;
+}) {
   const { progress, begin, cancel } = useHold(onComplete, true, seconds * 1000);
   return (
     <button
@@ -223,16 +284,32 @@ function HoldBar({ label, seconds, onComplete }: { label: string; seconds: numbe
       className="flex w-full touch-none select-none items-center justify-between rounded-2xl bg-[#0f1f3d] px-4 py-3.5 text-white transition-transform duration-150 hover:scale-105"
     >
       <span className="flex items-center gap-3">
-        <GazeRing size={26} progress={progress} color="#fff" track="rgba(255,255,255,0.35)" strokeWidth={2.5} />
+        <GazeRing
+          size={26}
+          progress={progress}
+          color="#fff"
+          track="rgba(255,255,255,0.35)"
+          strokeWidth={2.5}
+        />
         <span className="text-base font-bold">{label}</span>
       </span>
-      <span className="text-sm font-semibold text-slate-200">{seconds.toFixed(1)}s</span>
+      <span className="text-sm font-semibold text-slate-200">
+        {seconds.toFixed(1)}s
+      </span>
     </button>
   );
 }
 
 /** A keypad key that fills left→right on hover, then "presses" when full. */
-function KeypadKey({ label, onPress, dwellMs = 1000 }: { label: string; onPress: () => void; dwellMs?: number }) {
+function KeypadKey({
+  label,
+  onPress,
+  dwellMs = 1000,
+}: {
+  label: string;
+  onPress: () => void;
+  dwellMs?: number;
+}) {
   const { progress, begin, cancel } = useHold(onPress, true, dwellMs);
   return (
     <button
@@ -271,19 +348,133 @@ type BankTile = {
 };
 
 const bankTiles: BankTile[] = [
-  { label: "Log In", active: true, progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="8" cy="8" r="4" /><path strokeLinecap="round" d="m11 11 7 7M15 15l2-2M18 18l2-2" /></svg>) },
-  { label: "Digital Token", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><rect x="6" y="3" width="12" height="18" rx="2" /><path strokeLinecap="round" d="M9 7h6M9 11h6M9 15h3" /></svg>) },
-  { label: "PayNow", progress: 0, action: "paynow", icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 9h12l-3-3M20 15H8l3 3" /></svg>) },
-  { label: "Overseas Transfer", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18" /></svg>) },
-  { label: "Scan & Pay", progress: 0, action: "scan", icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3" /><rect x="9" y="9" width="6" height="6" rx="1" /></svg>) },
-  { label: "Apply & More Services", progress: 0, icon: (<svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M5 4h9l4 4v12H5z" /><path strokeLinecap="round" d="m15 12 3-3M8 14h5M8 17h4" /></svg>) },
+  {
+    label: "Log In",
+    active: true,
+    progress: 0,
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <circle cx="8" cy="8" r="4" />
+        <path strokeLinecap="round" d="m11 11 7 7M15 15l2-2M18 18l2-2" />
+      </svg>
+    ),
+  },
+  {
+    label: "Digital Token",
+    progress: 0,
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <rect x="6" y="3" width="12" height="18" rx="2" />
+        <path strokeLinecap="round" d="M9 7h6M9 11h6M9 15h3" />
+      </svg>
+    ),
+  },
+  {
+    label: "PayNow",
+    progress: 0,
+    action: "paynow",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M4 9h12l-3-3M20 15H8l3 3"
+        />
+      </svg>
+    ),
+  },
+  {
+    label: "Overseas Transfer",
+    progress: 0,
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18" />
+      </svg>
+    ),
+  },
+  {
+    label: "Scan & Pay",
+    progress: 0,
+    action: "scan",
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3"
+        />
+        <rect x="9" y="9" width="6" height="6" rx="1" />
+      </svg>
+    ),
+  },
+  {
+    label: "Apply & More Services",
+    progress: 0,
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-6 w-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M5 4h9l4 4v12H5z"
+        />
+        <path strokeLinecap="round" d="m15 12 3-3M8 14h5M8 17h4" />
+      </svg>
+    ),
+  },
 ];
 
-function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: (action: "paynow" | "scan") => void }) {
+function BankTileButton({
+  tile,
+  onActivate,
+}: {
+  tile: BankTile;
+  onActivate: (action: "paynow" | "scan") => void;
+}) {
   const interactive = !!tile.action;
-  const { progress, begin, cancel } = useHold(() => tile.action && onActivate(tile.action), interactive, 1500);
+  const { progress, begin, cancel } = useHold(
+    () => tile.action && onActivate(tile.action),
+    interactive,
+    1500,
+  );
 
-  const ringProgress = interactive ? progress : tile.progress ?? 0;
+  const ringProgress = interactive ? progress : (tile.progress ?? 0);
 
   return (
     <button
@@ -310,43 +501,103 @@ function BankTileButton({ tile, onActivate }: { tile: BankTile; onActivate: (act
   );
 }
 
-function BankingHome({ onAction, onExit }: { onAction: (action: "paynow" | "scan") => void; onExit: () => void }) {
+function BankingHome({
+  onAction,
+  onExit,
+}: {
+  onAction: (action: "paynow" | "scan") => void;
+  onExit: () => void;
+}) {
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto bg-white text-slate-900">
       <Notch />
       {/* Top bar */}
       <div className="flex items-center justify-between px-4 py-3">
-        <button type="button" onClick={onExit} aria-label="Back to home screen" className="relative rounded-full p-1 hover:bg-slate-100">
-          <svg viewBox="0 0 24 24" className="h-6 w-6 text-slate-800" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9" />
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label="Back to home screen"
+          className="relative rounded-full p-1 hover:bg-slate-100"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="h-6 w-6 text-slate-800"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9"
+            />
           </svg>
-          <span className="absolute -right-1 -top-1 rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">76</span>
+          <span className="absolute -right-1 -top-1 rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">
+            76
+          </span>
         </button>
-        <svg viewBox="0 0 24 24" className="h-6 w-6 text-slate-800" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h16v11H8l-4 4V5Z" />
+        <svg
+          viewBox="0 0 24 24"
+          className="h-6 w-6 text-slate-800"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.8}
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M4 5h16v11H8l-4 4V5Z"
+          />
         </svg>
       </div>
 
       {/* Scam alert */}
       <div className="mx-4 rounded-xl border border-slate-200 p-3 text-xs leading-relaxed text-slate-700">
-        <span className="font-bold">[Scam Alert] Online Shopping Scams:</span> Scam deals often look too good to be true.
-        Never pay if a seller asks you to move the transaction outside the shopping platform. Verify the seller and stay
-        on the platform.
+        <span className="font-bold">[Scam Alert] Online Shopping Scams:</span>{" "}
+        Scam deals often look too good to be true. Never pay if a seller asks
+        you to move the transaction outside the shopping platform. Verify the
+        seller and stay on the platform.
       </div>
 
       {/* Balance banner */}
       <div className="relative mt-3 flex h-28 items-center justify-between overflow-hidden bg-blue-50 px-3">
-        <svg viewBox="0 0 24 24" className="h-6 w-6 text-slate-400" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" /></svg>
+        <svg
+          viewBox="0 0 24 24"
+          className="h-6 w-6 text-slate-400"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
+        </svg>
         <div className="flex h-full items-end gap-1 py-4" aria-hidden>
           {[45, 60, 95, 95, 45, 70, 55, 80].map((h, i) => (
-            <span key={i} className="w-3 rounded-t bg-blue-200" style={{ height: `${h}%` }} />
+            <span
+              key={i}
+              className="w-3 rounded-t bg-blue-200"
+              style={{ height: `${h}%` }}
+            />
           ))}
         </div>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="text-sm text-slate-500">Look and hold to</span>
-          <span className="text-lg font-extrabold text-slate-700">PEEK BALANCE</span>
+          <span className="text-lg font-extrabold text-slate-700">
+            PEEK BALANCE
+          </span>
         </div>
-        <svg viewBox="0 0 24 24" className="h-6 w-6 text-slate-400" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="m15 6-6 6 6 6" /></svg>
+        <svg
+          viewBox="0 0 24 24"
+          className="h-6 w-6 text-slate-400"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="m15 6-6 6 6 6"
+          />
+        </svg>
       </div>
 
       {/* iCATCH tiles */}
@@ -408,14 +659,30 @@ function ScanScreen({ onBack }: { onBack: () => void }) {
       <div className="relative flex-1 overflow-hidden">
         {error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-400">
-            <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h3l2-2h6l2 2h3v12H4V7Z" />
+            <svg
+              viewBox="0 0 24 24"
+              className="h-10 w-10"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 7h3l2-2h6l2 2h3v12H4V7Z"
+              />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
             <p className="text-sm">Camera unavailable</p>
           </div>
         ) : (
-          <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="h-full w-full object-cover"
+          />
         )}
 
         {/* Scan frame overlay */}
@@ -459,10 +726,14 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
 
   /* --- Wireframe 5: banking home --- */
   if (screen === "home") {
-    return <BankingHome
-      onAction={(action) => setScreen(action === "scan" ? "scan" : "transfer")}
-      onExit={onExit}
-    />;
+    return (
+      <BankingHome
+        onAction={(action) =>
+          setScreen(action === "scan" ? "scan" : "transfer")
+        }
+        onExit={onExit}
+      />
+    );
   }
 
   /* --- Scan & Pay (camera) --- */
@@ -481,21 +752,37 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
           <RecipientRow />
           <AmountSummary amount={amountDisplay} limit="1000" />
           <div className="px-4 py-4">
-            <p className="mb-2 text-xs text-slate-500">Add comments for recipient (optional)</p>
+            <p className="mb-2 text-xs text-slate-500">
+              Add comments for recipient (optional)
+            </p>
             <div className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
               {comment || "PayNow transfer"}
             </div>
           </div>
           <div className="px-4 pb-4">
             <IcatchPanel hint="Look at a target to select">
-              <GazeTarget label="Edit amount" onSelect={() => setScreen("amount")} />
-              <GazeTarget label="Add comment" onSelect={() => setScreen("comment")} />
-              <GazeTarget label="Cancel" tone="danger" onSelect={() => setScreen("cancel")} />
+              <GazeTarget
+                label="Edit amount"
+                onSelect={() => setScreen("amount")}
+              />
+              <GazeTarget
+                label="Add comment"
+                onSelect={() => setScreen("comment")}
+              />
+              <GazeTarget
+                label="Cancel"
+                tone="danger"
+                onSelect={() => setScreen("cancel")}
+              />
             </IcatchPanel>
           </div>
         </div>
         <BottomBar>
-          <HoldBar label="Look to continue" seconds={2.2} onComplete={() => setScreen("done")} />
+          <HoldBar
+            label="Look to continue"
+            seconds={2.2}
+            onComplete={() => setScreen("done")}
+          />
         </BottomBar>
       </Shell>
     );
@@ -505,10 +792,24 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
   if (screen === "amount") {
     const press = (key: string) => {
       if (key === "Delete") setAmount((a) => a.slice(0, -1));
-      else if (key === ".") setAmount((a) => (a.includes(".") ? a : a === "" ? "0." : a + "."));
+      else if (key === ".")
+        setAmount((a) => (a.includes(".") ? a : a === "" ? "0." : a + "."));
       else setAmount((a) => a + key);
     };
-    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "Delete"];
+    const keys = [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      ".",
+      "0",
+      "Delete",
+    ];
     return (
       <Shell>
         <Notch />
@@ -526,7 +827,11 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
           </div>
         </div>
         <BottomBar>
-          <HoldBar label="Look to confirm amount" seconds={1.5} onComplete={() => setScreen("transfer")} />
+          <HoldBar
+            label="Look to confirm amount"
+            seconds={1.5}
+            onComplete={() => setScreen("transfer")}
+          />
         </BottomBar>
       </Shell>
     );
@@ -542,7 +847,9 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
           <AccountRow />
           <RecipientRow />
           <div className="px-4 py-4">
-            <p className="mb-2 text-xs text-slate-500">Add comments for recipient (optional)</p>
+            <p className="mb-2 text-xs text-slate-500">
+              Add comments for recipient (optional)
+            </p>
             <div className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
               {comment || "\u00a0"}
             </div>
@@ -553,14 +860,20 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
                 <GazeTarget
                   key={phrase}
                   label={phrase}
-                  onSelect={() => setComment(phrase === "Clear comment" ? "" : phrase)}
+                  onSelect={() =>
+                    setComment(phrase === "Clear comment" ? "" : phrase)
+                  }
                 />
               ))}
             </IcatchPanel>
           </div>
         </div>
         <BottomBar>
-          <HoldBar label="Look to save comment" seconds={1.5} onComplete={() => setScreen("transfer")} />
+          <HoldBar
+            label="Look to save comment"
+            seconds={1.5}
+            onComplete={() => setScreen("transfer")}
+          />
         </BottomBar>
       </Shell>
     );
@@ -574,7 +887,9 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
         <StepHeader title="Cancel transfer?" />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="px-4 py-5">
-            <h2 className="text-2xl font-extrabold text-slate-900">Cancel this transfer?</h2>
+            <h2 className="text-2xl font-extrabold text-slate-900">
+              Cancel this transfer?
+            </h2>
             <p className="mt-2 text-sm text-slate-500">
               No money has been sent. You can start again at any time.
             </p>
@@ -582,8 +897,15 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
           <AmountSummary amount={amountDisplay} limit="1000" />
           <div className="px-4 py-4">
             <IcatchPanel hint="Look at a target to select">
-              <GazeTarget label="Keep transfer" onSelect={() => setScreen("transfer")} />
-              <GazeTarget label="Cancel transfer" tone="danger" onSelect={reset} />
+              <GazeTarget
+                label="Keep transfer"
+                onSelect={() => setScreen("transfer")}
+              />
+              <GazeTarget
+                label="Cancel transfer"
+                tone="danger"
+                onSelect={reset}
+              />
             </IcatchPanel>
             <p className="mt-3 text-xs text-slate-500">
               Keep transfer is the default so a stray glance never cancels.
@@ -600,12 +922,24 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
       <Notch />
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-green-600">
-          <svg viewBox="0 0 24 24" className="h-7 w-7 text-green-600" fill="none" stroke="currentColor" strokeWidth={3}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="m5 13 4 4L19 7" />
+          <svg
+            viewBox="0 0 24 24"
+            className="h-7 w-7 text-green-600"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={3}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m5 13 4 4L19 7"
+            />
           </svg>
         </span>
         <h2 className="text-xl font-bold text-slate-900">Transfer sent</h2>
-        <p className="text-sm text-slate-500">Demo only — no real money moved.</p>
+        <p className="text-sm text-slate-500">
+          Demo only — no real money moved.
+        </p>
       </div>
       <BottomBar>
         <DoneButton onDone={reset} />
@@ -616,8 +950,16 @@ export default function PayNowFlow({ onExit }: { onExit: () => void }) {
 
 /* ---- layout helpers ---- */
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="flex h-full w-full flex-col bg-white text-slate-900">{children}</div>;
+  return (
+    <div className="flex h-full w-full flex-col bg-white text-slate-900">
+      {children}
+    </div>
+  );
 }
 function BottomBar({ children }: { children: React.ReactNode }) {
-  return <div className="flex-none border-t border-slate-100 px-4 pb-4 pt-3">{children}</div>;
+  return (
+    <div className="flex-none border-t border-slate-100 px-4 pb-4 pt-3">
+      {children}
+    </div>
+  );
 }

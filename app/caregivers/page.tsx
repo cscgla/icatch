@@ -84,7 +84,11 @@ const signs = [
   "They can hold their gaze steady on a target",
 ];
 
-const clinicianCards: { title: string; desc: string; link?: { label: string; href: string } }[] = [
+const clinicianCards: {
+  title: string;
+  desc: string;
+  link?: { label: string; href: string };
+}[] = [
   {
     title: "Who it may suit",
     desc: "Patients with upper-limb weakness, tremor or limited dexterity after a stroke, or from conditions such as arthritis.",
@@ -96,7 +100,10 @@ const clinicianCards: { title: string; desc: string; link?: { label: string; hre
   {
     title: "Clinician guide",
     desc: "A one-page summary to share with patients and their families.",
-    link: { label: "Download the guide", href: "#help" },
+    link: {
+      label: "Download the guide",
+      href: "https://github.com/cscgla/icatch",
+    },
   },
 ];
 
@@ -107,7 +114,9 @@ function SectionHeading({ title, desc }: { title: string; desc: string }) {
       <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[44px] sm:tracking-[-0.03em]">
         {title}
       </h2>
-      <p className="max-w-[620px] text-[17px] text-slate-600 sm:text-lg">{desc}</p>
+      <p className="max-w-[620px] text-[17px] text-slate-600 sm:text-lg">
+        {desc}
+      </p>
     </div>
   );
 }
@@ -134,7 +143,10 @@ export default function Caregivers() {
                 Set up iCATCH for a stroke survivor in your care, then step back
                 while they pay, fill in forms and keep in touch by looking.
               </HeroLead>
-              <Link href="#setup" className={`${heroButton} text-[17px] md:text-lg`}>
+              <Link
+                href="#setup"
+                className={`${heroButton} text-[17px] md:text-lg`}
+              >
                 Set up iCATCH for someone →
               </Link>
               <Link
@@ -148,7 +160,10 @@ export default function Caregivers() {
         />
 
         {/* Setup steps */}
-        <section id="setup" className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28">
+        <section
+          id="setup"
+          className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28"
+        >
           <div className="mx-auto flex max-w-[1200px] flex-col gap-8 sm:gap-12">
             <SectionHeading
               title="Set up iCatch for someone"
@@ -167,7 +182,9 @@ export default function Caregivers() {
                     {i + 1}
                   </span>
                   <div className="flex flex-col gap-1.5 sm:gap-4">
-                    <h3 className="text-[19px] font-bold sm:text-xl">{s.title}</h3>
+                    <h3 className="text-[19px] font-bold sm:text-xl">
+                      {s.title}
+                    </h3>
                     <p className="text-base text-slate-600">{s.desc}</p>
                   </div>
                 </li>
@@ -180,7 +197,10 @@ export default function Caregivers() {
         <PersonaCard className="pt-8 md:pt-28" />
 
         {/* What you can set up */}
-        <section id="settings" className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28">
+        <section
+          id="settings"
+          className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28"
+        >
           <div className="mx-auto flex max-w-[1200px] flex-col gap-8 sm:gap-12">
             <SectionHeading
               title="Set it up the way they need"
@@ -188,7 +208,10 @@ export default function Caregivers() {
             />
             <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {settings.map((s) => (
-                <div key={s.title} className="flex flex-col gap-2.5 rounded-[20px] border border-line bg-white p-4 sm:gap-4 sm:rounded-3xl sm:p-7">
+                <div
+                  key={s.title}
+                  className="flex flex-col gap-2.5 rounded-[20px] border border-line bg-white p-4 sm:gap-4 sm:rounded-3xl sm:p-7"
+                >
                   <div className="flex h-[84px] items-center justify-center rounded-[14px] bg-mist sm:h-[140px] sm:rounded-2xl">
                     <svg
                       viewBox="0 0 24 24"
@@ -203,8 +226,12 @@ export default function Caregivers() {
                       {s.icon}
                     </svg>
                   </div>
-                  <h3 className="text-[17px] font-bold leading-snug sm:text-xl">{s.title}</h3>
-                  <p className="text-[15px] text-slate-600 sm:text-base">{s.desc}</p>
+                  <h3 className="text-[17px] font-bold leading-snug sm:text-xl">
+                    {s.title}
+                  </h3>
+                  <p className="text-[15px] text-slate-600 sm:text-base">
+                    {s.desc}
+                  </p>
                 </div>
               ))}
             </div>
@@ -219,10 +246,13 @@ export default function Caregivers() {
                 Is iCatch right for them?
               </h2>
               <p className="text-[17px] leading-relaxed text-slate-600 sm:text-lg">
-                iCatch may help if a stroke has left their hands weak or unsteady,
-                and touchscreens have become tiring or frustrating.
+                iCatch may help if a stroke has left their hands weak or
+                unsteady, and touchscreens have become tiring or frustrating.
               </p>
-              <Link href="#clinicians" className="text-lg font-bold text-brand hover:text-brand-dark sm:text-xl">
+              <Link
+                href="#clinicians"
+                className="text-lg font-bold text-brand hover:text-brand-dark sm:text-xl"
+              >
                 Ask their care team →
               </Link>
             </div>
@@ -254,29 +284,47 @@ export default function Caregivers() {
         </section>
 
         {/* Clinicians */}
-        <section id="clinicians" className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28">
+        <section
+          id="clinicians"
+          className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28"
+        >
           <div className="mx-auto flex max-w-[1200px] flex-col gap-7 rounded-3xl border border-line bg-haze px-5 py-8 sm:gap-10 sm:rounded-[32px] sm:px-14 sm:py-16">
             <div className="flex flex-wrap items-end justify-between gap-6">
               <div className="flex min-w-0 flex-1 basis-[520px] flex-col gap-3">
-                <p className="text-sm font-bold tracking-[0.08em] text-brand">FOR CLINICIANS</p>
+                <p className="text-sm font-bold tracking-[0.08em] text-brand">
+                  FOR CLINICIANS
+                </p>
                 <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[40px] sm:tracking-[-0.025em]">
                   Information for clinicians
                 </h2>
                 <p className="max-w-[560px] text-[17px] leading-relaxed text-slate-600 sm:text-lg">
-                  Recommend iCatch to people whose hand or arm strength makes touchscreens tiring.
+                  Recommend iCatch to people whose hand or arm strength makes
+                  touchscreens tiring.
                 </p>
               </div>
-              <Link href="#help" className={`${primaryButton} w-full sm:w-auto`}>
+              <Link
+                href="https://github.com/cscgla/icatch"
+                target="_blank"
+                className={`${primaryButton} w-full sm:w-auto`}
+              >
                 Contact our team
               </Link>
             </div>
             <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
               {clinicianCards.map((c) => (
-                <div key={c.title} className="flex flex-col gap-3 rounded-[20px] border border-line bg-white p-6 sm:rounded-3xl sm:p-8">
-                  <h3 className="text-xl font-extrabold tracking-[-0.01em] sm:text-[22px]">{c.title}</h3>
+                <div
+                  key={c.title}
+                  className="flex flex-col gap-3 rounded-[20px] border border-line bg-white p-6 sm:rounded-3xl sm:p-8"
+                >
+                  <h3 className="text-xl font-extrabold tracking-[-0.01em] sm:text-[22px]">
+                    {c.title}
+                  </h3>
                   <p className="text-base text-slate-600">{c.desc}</p>
                   {c.link && (
-                    <Link href={c.link.href} className="text-lg font-bold text-brand hover:text-brand-dark">
+                    <Link
+                      href={c.link.href}
+                      className="text-lg font-bold text-brand hover:text-brand-dark"
+                    >
                       {c.link.label} →
                     </Link>
                   )}
@@ -294,7 +342,8 @@ export default function Caregivers() {
                 Ready to set it up?
               </h2>
               <p className="max-w-[460px] text-[17px] leading-relaxed text-slate-600 sm:text-lg">
-                Calibrate together, try a first PayNow transfer, then let them take it from there.
+                Calibrate together, try a first PayNow transfer, then let them
+                take it from there.
               </p>
               <div className="flex flex-col gap-2.5 self-stretch sm:flex-row sm:flex-wrap sm:gap-3 sm:self-auto">
                 <Link href="#setup" className={primaryButton}>
@@ -320,7 +369,6 @@ export default function Caregivers() {
           </div>
         </section>
       </main>
-
     </div>
   );
 }
