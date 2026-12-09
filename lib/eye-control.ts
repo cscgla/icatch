@@ -112,11 +112,13 @@ const EMULATOR_MENU: MenuId[] = ["back", "reading", "forward", "top", "end", "ar
  */
 export function useEmulatorEyeControl(controlsRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    GazeCtl.configure({ controls: controlsRef.current, menu: EMULATOR_MENU });
+    // picker / confirmRisky off: a finished look clicks the phone's own button directly,
+    // instead of gazectl's full-screen "Which one?" or "Pay?" tiles over the emulator.
+    GazeCtl.configure({ controls: controlsRef.current, menu: EMULATOR_MENU, picker: false, confirmRisky: false });
     if (GazeCtl.preferred && !GazeCtl.isEnabled()) void turnOnEyeControl();
     return () => {
       if (GazeCtl.isEnabled()) GazeCtl.disable({ keepPreference: true });
-      GazeCtl.configure({ controls: null, menu: null });
+      GazeCtl.configure({ controls: null, menu: null, picker: true, confirmRisky: true });
     };
   }, [controlsRef]);
 }

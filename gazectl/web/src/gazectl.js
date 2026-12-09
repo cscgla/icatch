@@ -808,7 +808,7 @@ class GazeCtlImpl extends Emitter {
       <div class="gz-toast" hidden></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
-          background:conic-gradient(#00e676 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
+          background:conic-gradient(#1F4FD8 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
         [data-gazectl-ui] .gz-top{position:fixed;top:12px;right:12px;z-index:2147483645;display:flex;gap:20px}
         [data-gazectl-ui] .gz-pause{min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
@@ -829,7 +829,7 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-strip[hidden]{display:none}
         [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-strip button:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
-        .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
+        .gz-hot{outline:4px solid #1F4FD8 !important;outline-offset:2px !important}
         [data-gazectl-ui] .gz-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483645;max-width:min(90vw,40em);padding:14px 20px;border-radius:14px;background:#1d2b4f;color:#fff;font:600 20px/1.35 system-ui;pointer-events:none;box-shadow:0 4px 20px #0006}
         [data-gazectl-ui] .gz-toast[hidden]{display:none}
         [data-gazectl-ui] .gz-ynpage .gz-tiles:first-of-type{grid-template-columns:1fr 1fr}
