@@ -23,6 +23,7 @@ const DEFAULTS = {
   modelPath: "/gazectl/face_landmarker.task",
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
+  scrollStrip: true,            // the ▲ ▼ tiles at the right edge
 };
 
 class Emitter {
@@ -46,6 +47,20 @@ export function collectTargets(root = document) {
     if (out.length >= 400) break;
   }
   return out;
+}
+
+/** Nearest element that scrolls vertically under point p (ignoring our own UI). */
+function scrollerAt(p) {
+  if (!p) return null;
+  for (const top of document.elementsFromPoint(p.x, p.y)) {
+    if (top.closest("[data-gazectl-ui]")) continue;
+    for (let el = top; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4) return el;
+    }
+    return null;
+  }
+  return null;
 }
 
 class GazeCtlImpl extends Emitter {
@@ -190,9 +205,11 @@ class GazeCtlImpl extends Emitter {
     this.gaze = p;
     this.emit("gaze", p && { x: p.x, y: p.y, fixation: fixating });
     if (this.state !== "on" && this.state !== "paused") return this._draw();
-    const tiles = this.state === "paused" ? [this.resumeTarget()] : [this.pauseTarget(), ...this.targets];
+    const tiles = this.state === "paused" ? [this.resumeTarget()] : [this.pauseTarget(), ...this.scrollTargets(), ...this.targets];
     const radius = Math.max(60, Math.min(200, this.cal?.cvPx || 100));
     this.snapped = p ? snap(p.x, p.y, tiles, radius, this.snapped) : null;
+    // where the user was last reading (not on our tiles): the scroll arrows scroll that
+    if (p && fixating && !String(this.snapped?.id).startsWith("gz:")) this.scrollAt = { x: p.x, y: p.y };
     const hit = this.dwell.update(t, this.snapped, p?.x, p?.y, fixating);
     if (hit) this._select(hit);
     this._draw();
@@ -200,10 +217,29 @@ class GazeCtlImpl extends Emitter {
 
   pauseTarget() { const r = this.pauseEl.getBoundingClientRect(); return { id: "gz:pause", x: r.left, y: r.top, w: r.width, h: r.height, label: "Pause" }; }
   resumeTarget() { const t = this.pauseTarget(); return { ...t, id: "gz:resume", label: "Resume" }; }
+  /** The scroll strip (desktop IMPROVEMENTS #10): repeat=true, so keeping the eyes on an
+   *  arrow scrolls again every 0.4 s - 2500 px took 31.7 s instead of 66.6 s via a menu. */
+  scrollTargets() {
+    if (this.stripEl.hidden) return [];
+    return [["gz:up", this.upEl, "Scroll up"], ["gz:down", this.downEl, "Scroll down"]].map(([id, el, label]) => {
+      const r = el.getBoundingClientRect();
+      return { id, el, x: r.left, y: r.top, w: r.width, h: r.height, label, repeat: true };
+    });
+  }
+
+  /** Scroll the scrollable area under the last reading point (a chat list, a panel), else
+   *  the page, by 40% of its height. */
+  scroll(dir) {
+    const box = scrollerAt(this.scrollAt) ?? document.scrollingElement;
+    const h = box === document.scrollingElement ? innerHeight : box.clientHeight;
+    box.scrollBy({ top: dir * Math.round(h * 0.4), behavior: "smooth" });
+    this.emit("scroll", { dir, element: box });
+  }
 
   _select(t) {
     if (t.id === "gz:pause") return this.pause();
     if (t.id === "gz:resume") return this.resume();
+    if (t.id === "gz:up" || t.id === "gz:down") return this.scroll(t.id === "gz:up" ? -1 : 1);
     const el = t.el;
     this.emit("select", { element: el, label: t.label });
     el.focus?.({ preventScroll: true });
@@ -265,6 +301,7 @@ class GazeCtlImpl extends Emitter {
     ui.innerHTML = `
       <div class="gz-cursor" aria-hidden="true"></div>
       <button class="gz-pause" type="button">Pause eye control</button>
+      <div class="gz-strip"><button class="gz-up" type="button" aria-label="Scroll up">▲</button><button class="gz-down" type="button" aria-label="Scroll down">▼</button></div>
       <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
@@ -273,6 +310,10 @@ class GazeCtlImpl extends Emitter {
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-pause.gz-paused{background:#7a4a00}
         [data-gazectl-ui] .gz-pause:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
+        [data-gazectl-ui] .gz-strip{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:2147483645;display:flex;flex-direction:column;gap:18px}
+        [data-gazectl-ui] .gz-strip[hidden]{display:none}
+        [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-strip button:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
         .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
       </style>`;
     document.body.append(ui);
@@ -280,8 +321,14 @@ class GazeCtlImpl extends Emitter {
     this.pauseEl = ui.querySelector(".gz-pause");
     this.live = ui.querySelector(".gz-live");
     this.pauseEl.onclick = () => (this.state === "paused" ? this.resume() : this.pause());
+    this.stripEl = ui.querySelector(".gz-strip");
+    this.upEl = ui.querySelector(".gz-up"); this.downEl = ui.querySelector(".gz-down");
+    this.upEl.onclick = () => this.scroll(-1); this.downEl.onclick = () => this.scroll(1);
+    // option scrollStrip: false hides it for pages that never scroll
+    this.stripEl.hidden = this.opts.scrollStrip === false;
     this._offState = this.on("state", ({ state }) => {
       if (!this.pauseEl) return;
+      this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
       this.pauseEl.textContent = state === "paused" ? "Resume eye control" : "Pause eye control";
       this.pauseEl.classList.toggle("gz-paused", state === "paused");
       this.live.textContent = { on: "Eye control on", paused: "Eye control paused", calibrating: "Calibrating" }[state] ?? "";
@@ -294,7 +341,7 @@ class GazeCtlImpl extends Emitter {
     this.cursor.style.display = p && (this.state === "on" || this.state === "paused") ? "block" : "none";
     if (p) this.cursor.style.transform = `translate(${p.x}px,${p.y}px)`;
     this.cursor.style.setProperty("--p", this.dwell?.progress ?? 0);
-    const hot = this.snapped?.el ?? (this.snapped ? this.pauseEl : null);
+    const hot = this.snapped?.el ?? (this.snapped ? this.pauseEl : null);   // scroll tiles carry their el
     if (hot !== this.hotEl) { this.hotEl?.classList.remove("gz-hot"); hot?.classList.add("gz-hot"); this.hotEl = hot; }
   }
 
@@ -312,7 +359,7 @@ class GazeCtlImpl extends Emitter {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
-    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = null;
+    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = null;
     this.calLayer?.remove(); this.calLayer = null;
     this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;
   }

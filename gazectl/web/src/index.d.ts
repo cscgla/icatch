@@ -6,6 +6,8 @@ export interface GazeOptions {
   /** Seconds of looking that selects (risky buttons such as Pay/Delete take twice as long). */
   dwell?: number;
   wasmPath?: string; modelPath?: string; streamUrl?: string; dots?: number;
+  /** Show the ▲ ▼ scroll tiles at the right edge (default true). */
+  scrollStrip?: boolean;
 }
 export interface GazeCtlApi {
   readonly state: GazeState;
@@ -15,6 +17,8 @@ export interface GazeCtlApi {
   disable(): void;
   isEnabled(): boolean;
   pause(): void; resume(): void;
+  /** Scroll the area under the last reading point (or the page): -1 up, 1 down. */
+  scroll(dir: -1 | 1): void;
   calibrate(): Promise<void>;
   forgetCalibration(): void;
   on(e: "state", f: (s: StateEvent) => void): () => void;

@@ -110,6 +110,16 @@ folder (source install).
   still to press. No calibration needed.
 - **hybrid**: your eyes jump the cursor to the area, and your head fine-tunes it.
 
+### Eye control on a website (web version)
+
+Sites that include gazectl's web version show an **Eye control** switch in their settings.
+Turn it on, allow the camera, and look at each dot once to calibrate.
+- **Click:** look at a button or link until the ring fills.
+- **Scroll:** look at **▼** (scroll down) or **▲** (scroll up) at the right edge of the
+  screen. Keep looking and it keeps scrolling; look away to stop. It scrolls the part of
+  the page you were reading.
+- **Stop:** look at **Pause eye control** (top right), flip the switch, or press Esc three times.
+
 ## 4. Settings reference (`settings.json`)
 
 The settings a carer changes most are also in **tray > Caregiver settings…**, a normal

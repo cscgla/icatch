@@ -93,3 +93,34 @@ test("turning off while it is still starting releases the camera", async ({ page
   expect(await track.evaluate((t) => t.readyState)).toBe("ended");
   expect(await page.evaluate(() => [GazeCtl.state, !!GazeCtl.stream, !!document.querySelector("[data-gazectl-ui]")])).toEqual(["off", false, false]);
 });
+
+test("scroll strip: looking at ▼ keeps scrolling the page, ▲ scrolls back", async ({ page }) => {
+  await page.routeWebSocket("ws://127.0.0.1:8766/gaze", (ws) => {
+    ws.send(JSON.stringify({ type: "hello", app: "gazectl", version: "0.6.0", hz: 30 }));
+    let timer;
+    page.exposeFunction("__gazeAt", (x, y) => {
+      clearInterval(timer);
+      timer = setInterval(() => ws.send(JSON.stringify({ type: "gaze", x, y, fixation: true, confidence: 0.9 })), 33);
+    }).catch(() => {});
+  });
+  await page.goto("/");
+  await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "6000px"; document.querySelector("main").append(d); });
+  const sw = await openSettings(page);
+  await sw.click();
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 15000 });
+  await page.getByRole("button", { name: "Close" }).click();
+  const at = async (name) => {
+    const b = await page.getByRole("button", { name }).boundingBox();
+    const pos = await page.evaluate(({ x, y }) => ({ x: x + screenX + (outerWidth - innerWidth) / 2, y: y + screenY + (outerHeight - innerHeight) - (outerWidth - innerWidth) / 2 }),
+      { x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    await page.evaluate(({ x, y }) => window.__gazeAt(x, y), pos);
+  };
+  await at("Scroll down");
+  await page.waitForTimeout(2600);           // 1.0 s first dwell, then every 0.4 s
+  const down = await page.evaluate(() => scrollY);
+  const vh = await page.evaluate(() => innerHeight);
+  expect(down).toBeGreaterThan(vh * 0.4 * 3 - 10);   // at least 4 steps of 40%
+  await at("Scroll up");
+  await page.waitForTimeout(1800);
+  expect(await page.evaluate(() => scrollY)).toBeLessThan(down);
+});

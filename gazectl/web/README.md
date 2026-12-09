@@ -59,6 +59,10 @@ the settings component from a server component, import it with
   source and dwell time; a Recalibrate button.
 - **Ways out, always**: a large **Pause eye control** tile in the top-right corner (looked
   at or clicked), the switch itself, or **Esc three times** (for a carer at the keyboard).
+- **Scrolling by gaze**: two big tiles, **▲** and **▼**, at the right edge while eye
+  control is on. Look at one: after the dwell it scrolls 40% of a screen, then again every
+  0.4 s for as long as you keep looking. It scrolls the area you were last reading (a
+  chat list, a side panel), otherwise the page. Hide it with `enable({ scrollStrip: false })`.
 - **Clicking by gaze**: the cursor snaps to the nearest button or link (big-target
   snapping) and the ring fills only while the eyes rest (fixation gate); it restarts if
   the gaze wanders off (smart cancel). Buttons such as Pay, Send, Delete need twice as
@@ -105,5 +109,5 @@ Safari 16.4+ should work but is untested. Needs a secure context (HTTPS or local
 npm install
 npm run demo        # http://localhost:5173 — sample clinic site with the toggle in "Accessibility settings"
 npm test            # 15 unit tests (calibration, smoothing, snapping, dwell)
-npm run e2e         # Playwright: fake camera + mocked desktop stream (no real gaze)
+npm run e2e         # Playwright, 5 tests: fake camera + mocked desktop stream (no real gaze)
 ```
