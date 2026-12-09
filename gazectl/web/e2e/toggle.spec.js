@@ -177,3 +177,118 @@ test("settings switch lists the controls", async ({ page }) => {
   await t.getByText("Controls: what your eyes can do").click();
   await expect(t.getByRole("row", { name: /Look at ▼ or ▲/ })).toBeVisible();
 });
+
+test("eye model loads from the self-hosted assets and runs in the browser", async ({ page }) => {
+  await page.goto("/");
+  const r = await page.evaluate(async () => {
+    const BlazeGaze = window.__gazectlBlaze;
+    const g = await BlazeGaze.create("/gazectl");
+    const W = 640, H = 480, img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(128) };
+    const lm = Array.from({ length: 478 }, () => ({ x: 320, y: 240 }));
+    Object.assign(lm, { 4: { x: 320, y: 260 }, 103: { x: 260, y: 180 }, 150: { x: 270, y: 330 }, 379: { x: 370, y: 330 }, 332: { x: 380, y: 180 }, 151: { x: 320, y: 190 }, 195: { x: 320, y: 250 } });
+    const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -50, 1];
+    const o = await g.run(img, lm, m);
+    return o && [o.out.length, o.hid.length];
+  });
+  expect(r).toEqual([2, 16]);
+});
+
+// ---- desktop features brought to the web (one test each, simulated gaze via the stream)
+async function eyesOn(page, setup) {
+  await mockStream(page);
+  await page.goto("/");
+  const sw = await openSettings(page);
+  await sw.click();
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 15000 });
+  await page.getByRole("button", { name: "Close" }).click();
+  if (setup) await page.evaluate(setup);
+  await page.waitForTimeout(700);   // the target scan runs every 0.5 s
+}
+
+test("risky button: Confirm tile before it runs; Cancel does nothing", async ({ page }) => {
+  await eyesOn(page, () => { const b = document.createElement("button"); b.id = "pay"; b.textContent = "Pay now"; b.style.cssText = "position:fixed;left:400px;top:420px;width:220px;height:100px"; b.onclick = () => (window.paid = (window.paid || 0) + 1); document.body.append(b); });
+  await lookAt(page, page.locator("#pay"));
+  const dlg = page.getByRole("dialog", { name: "Pay now?" });
+  await expect(dlg).toBeVisible({ timeout: 4000 });
+  await lookAt(page, dlg.getByRole("button", { name: "Cancel" }));
+  await expect(dlg).toBeHidden({ timeout: 4000 });
+  expect(await page.evaluate(() => window.paid || 0)).toBe(0);
+  await lookAt(page, page.locator("#pay"));
+  await lookAt(page, page.getByRole("dialog", { name: "Pay now?" }).getByRole("button", { name: "Confirm: Pay now" }));
+  await expect.poll(() => page.evaluate(() => window.paid || 0), { timeout: 4000 }).toBe(1);
+});
+
+test("links too close together: Which one? picker clicks the chosen link", async ({ page }) => {
+  await eyesOn(page, () => {
+    const box = document.createElement("div"); box.style.cssText = "position:fixed;inset:0;z-index:5;background:#fff;padding:300px;font:14px system-ui";   // covers the demo page
+    box.innerHTML = ["Alpha", "Bravo", "Charlie"].map((n) => `<a href="#${n}" style="display:block;line-height:20px">${n} news</a>`).join("");
+    document.body.append(box);
+  });
+  await lookAt(page, page.getByRole("link", { name: "Bravo news" }));
+  const dlg = page.getByRole("dialog", { name: "Which one?" });
+  await expect(dlg).toBeVisible({ timeout: 4000 });
+  await lookAt(page, dlg.getByRole("button", { name: "Charlie news" }));
+  await expect(page).toHaveURL(/#Charlie/, { timeout: 4000 });
+});
+
+test("gaze keyboard: groups decode a word, Done fills the field and is learned", async ({ page }) => {
+  await eyesOn(page, () => { const i = document.createElement("input"); i.id = "gzmsg"; i.style.cssText = "position:fixed;left:300px;top:400px;width:400px;height:80px"; document.body.append(i); });
+  await lookAt(page, page.locator("#gzmsg"));
+  const kb = page.getByRole("dialog", { name: "Keyboard" });
+  await expect(kb).toBeVisible({ timeout: 4000 });
+  // "no" = group N S H R D, then group E T A O I
+  await lookAt(page, kb.getByRole("button", { name: "N S H R D" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await lookAt(page, kb.getByRole("button", { name: "E T A O I" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await lookAt(page, kb.getByRole("button", { name: "space" }));
+  await page.waitForTimeout(1800);   // one dwell + cool-down per tile
+  await expect(kb.locator(".gz-typed")).toHaveText(/^\w{2} ▏$/);
+  await lookAt(page, kb.getByRole("button", { name: "Done" }));
+  await expect(page.locator("#gzmsg")).toHaveValue(/^\w{2}$/, { timeout: 4000 });
+  expect(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("gazectl.words")).user).length)).toBe(1);
+});
+
+test("reading mode: resting the eyes at the bottom scrolls the page", async ({ page }) => {
+  await eyesOn(page, () => { const d = document.createElement("div"); d.style.height = "6000px"; document.querySelector("main").append(d);
+    const b = document.createElement("div"); b.id = "bottom"; b.style.cssText = "position:fixed;bottom:30px;left:45%;width:10px;height:10px"; document.body.append(b); });
+  await page.evaluate(() => GazeCtl._setReading(true));
+  await lookAt(page, page.locator("#bottom"));
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 6000 }).toBeGreaterThan(100);
+});
+
+test("caregiver options: checkboxes saved and applied", async ({ page }) => {
+  await page.goto("/");
+  await openSettings(page);
+  const t = page.locator("gazectl-toggle");
+  await t.locator("summary", { hasText: "Options" }).click();
+  await t.getByLabel("Speak what is selected").check({ force: true });   // inside a scrolling settings panel
+  await t.getByLabel("Ask before Pay, Send, Delete…").uncheck({ force: true });
+  expect(await page.evaluate(() => [GazeCtl.opts.speak, GazeCtl.opts.confirmRisky, localStorage.getItem("gazectl.opt.speak")])).toEqual([true, false, "1"]);
+});
+
+// ---- hardening
+test("desktop stream drops: Reconnecting…, then back on by itself", async ({ page }) => {
+  let sockets = 0, first;
+  await page.routeWebSocket("ws://127.0.0.1:8766/gaze", (ws) => {
+    sockets++;
+    ws.send(JSON.stringify({ type: "hello", app: "gazectl", version: "0.6.0", hz: 30 }));
+    if (!first) first = ws;
+  });
+  await page.goto("/");
+  await page.evaluate(() => GazeCtl.enable({ source: "desktop" }));
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on");
+  await first.close();
+  await expect.poll(() => page.evaluate(() => GazeCtl.state), { timeout: 4000 }).toBe("reconnecting");
+  await expect.poll(() => page.evaluate(() => GazeCtl.state), { timeout: 8000 }).toBe("on");
+});
+
+test("camera unplugged or blocked: clear message, camera released, no dead cursor", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => { localStorage.setItem("gazectl.calibration", JSON.stringify({ mx: { w: [600, 0, 0], mean: [0, 0], std: [1, 1] }, my: { w: [400, 0, 0], mean: [0, 0], std: [1, 1] }, cvPx: 80, earOpen: 0.3 })); });
+  await page.evaluate(() => GazeCtl.enable({ source: "camera" }));
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 30000 });
+  await page.evaluate(() => { const t = GazeCtl.stream.getVideoTracks()[0]; t.stop(); t.dispatchEvent(new Event("ended")); });
+  await expect.poll(() => page.evaluate(() => GazeCtl.state)).toBe("error");
+  expect(await page.evaluate(() => [GazeCtl.stream, document.querySelectorAll("[data-gazectl-ui]").length])).toEqual([null, 0]);
+});

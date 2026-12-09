@@ -42,3 +42,63 @@ New measuring tools from this round: `tools/scroll_sim.py`, `tools/reading_sim.p
 | Direct one-step warp | saves 4.4 ms but shifts output 0.004 | dropped |
 | ABI split + R8 release + compressed eye model | arm64 APK 172.8 -> 39.9 MB | kept |
 | Android smart dwell cancel + scroll strip (auto-repeat) | ported from desktop #1 / #10, gazecore tests | kept |
+
+## Round 4: web accuracy (MPIIFaceGaze, offline)
+
+Bench: `web/tools/mpii_eval.mjs` runs the web SDK's own code on all 15 people, with the same
+protocol as `desktop/tools/dataset_eval.py`: calibrate once on 9 dots, then test on other days.
+The data comes from `desktop/tools/export_web_eval.py` and stays outside the repo.
+Medians are after moving (other days); in brackets, p13 and p14 only, the two people
+the eye model never saw in training.
+
+| change | before | after | kept? |
+|---|---|---|---|
+| upper-eyelid feature (axis → axis+lu) | 4.81° 197 px (4.87°) | 4.31° 177 px (4.46°) | kept |
+| head-ray model without eye model (axis+lu → geo+lu) | 4.31° | 4.42° | dropped |
+| BlazeGaze in browser (geo+cnn+lu) | 4.31° 177 px (4.46°) | 2.82° 116 px (3.17°) | kept |
+| browser port vs desktop output, 40 p14 frames | – | correlation 1.0000 / 0.9999, mean diff 0.003 | ok |
+| click-learning only (20 clicks) | 2.82° 116 px (3.17°) | 2.78° 115 px (3.27°) | only with the head |
+| click-learning + personal eye head | 2.82° 116 px (3.17°) | 2.73° 111 px (2.97°) | kept |
+| one-dot re-aim (offset from the first frames of a session) | 2.82° | 2.94° | dropped |
+| one-euro smoothing per user | MPIIFaceGaze is single photos, with no time series | not measurable | not added |
+
+Desktop: it already runs geo+cnn+lu, click-learning and the personal head (3.0°, 124 px
+after moving). The re-aim was a loss on the web, so it was not tried there.
+
+## Round 5: desktop features in the web SDK
+
+Simulator: `web/tools/sim.mjs`, the web counterpart of the desktop's `select_sim`, `zoom_sim`
+and `reading_sim`. It runs the SDK's own selection code; only the eye tracker is replaced,
+by a gaze model sized to the web's measured error (111 px median, round 4). 6 seeds each.
+A browser test (`web/e2e`) covers each kept feature.
+
+| feature | before → after | kept? |
+|---|---|---|
+| Confirm / Cancel tile for Pay, Send, Delete… (replaces 2× dwell) | accidental payments 0.73 → 0 /min; an intended payment takes 3.48 → 3.79 s | kept (on) |
+| "Which one?" picker for links too close together | right link 16% → 70%, wrong link 84% → 13% (2.4% more timeouts), 1.7 → 3.4 s per right click | kept (on) |
+| One-step group keyboard + prediction (vs plain letter keys with the same predictions) | new sentences 2.76 → 4.35 wpm, false selections 13.6 → 9.6 /min | kept (on) |
+| Personal word and phrase learning | repeated sentences 4.13 → 5.65 wpm | kept |
+| Reading mode | time spent scrolling instead of reading, 120 lines: 15.4 s → 0; total 5.11 → 4.85 min | kept (off until turned on) |
+| Per-site dwell profile (dense site 1.3 s, big-button app 0.8 s) | dense: wrong 12.9% → 16.3%; big buttons: wrong 18.3% → 22.9%; no faster | dropped |
+| Blink / eyebrow confirm | false triggers need face data with blendshapes; none offline | not added |
+| Spoken feedback (speechSynthesis) and caregiver options in the toggle | no simulator metric; same as the desktop's kept item 19/20 | kept (speech off) |
+
+## Round 6: hardening and accessibility
+
+| item | measured | result |
+|---|---|---|
+| Tracker in a Web Worker (`web/src/worker.js`), with a fallback to the main thread | `web/tools/perf.mjs`, real face frames (dataset photos as a fake camera, headless Chrome, CPU delegate): main-thread time per frame 22.1 ms → 1.4 ms (max 42 → 4.6 ms); page main-thread busy 100% → 6% | kept |
+| Idle rate: 15 frames/s after 2 s without a face; the first face frame returns to full rate (unlike the desktop's dropped CPU saver, it never slows tracking while a face is there or while paused) | frames processed with no face: 44 → 13.4 /s; with a face unchanged (26.5 /s) | kept |
+| Camera unplugged or permission revoked | browser test: clear message, camera released, no dead cursor; turns back on by itself when a camera appears (`devicechange`) | kept |
+| Back from another tab | dwell and fixation reset, so eye movement elsewhere can't finish a click | kept |
+| Desktop gaze stream dropped | browser test: "Reconnecting…", then back on; with source "auto", falls back to the camera after 3 tries | kept |
+| Desktop: choose the monitor (`Settings.screen`); clicks use that monitor's origin and scale (Qt 6 positions are native px) | unit test with a 150% second monitor; per-monitor DPI awareness was already on; sleep/wake is covered by the existing tracker watchdog (#18) | kept |
+| Android: MediaPipe GPU delegate, falling back to CPU | emulator: GPU unavailable there → "face landmarker on CPU" (no crash) | kept |
+| Android: battery mode (battery saver on, or ≤15% and not charging → 15 fps) | emulator: battery saver on → "battery mode on (15 fps)", off → "off (30 fps)"; real battery not measured (emulator only) | kept |
+| Android: START_STICKY foreground service | emulator: app process killed → service recreated, landmarker restarted | kept |
+| WCAG 2.2 AA (axe-core in Playwright) on the switch, controls, menu, keyboard, Confirm | 0 violations | kept as a test |
+| Screen readers: selections and panels announced in the live region, even with speech off | browser test | kept |
+| Reduced motion, right-to-left pages, EN / 中文 / Malay / Tamil (machine-drafted, docs/I18N.md) | browser tests | kept |
+
+The desktop's `tests/test_extension.py` also failed before this round's changes (checked
+with the changes stashed); it is not caused by them.

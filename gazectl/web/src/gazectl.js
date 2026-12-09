@@ -7,10 +7,20 @@
 //
 // Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
 // local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
-import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport } from "./core.js";
+import { t, t as tr, setLang, getLang } from "./i18n.js";
+import { report } from "./metrics.js";
+
+// Users who asked their system for less motion get instant scrolls instead of smooth ones.
+const smooth = () => (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+import { Predictor, KEY_GROUPS, ReadingScroller, crowded } from "./parity.js";
+import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median } from "./core.js";
 
 const CANCELLED = new Error("cancelled");
-const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source";
+export const VERSION = "0.7.0";
+const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source", LEARN = "gazectl.learned";
+// The eye model runs at most 10 times a second: the desktop measured no accuracy loss
+// against every frame, and it keeps a laptop's fan quiet.
+const EYE_HZ = 10;
 const SELECTOR = [
   "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary",
   "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]", "[role=option]", "[role=checkbox]",
@@ -21,21 +31,34 @@ const DEFAULTS = {
   dwell: 1.0,                   // seconds
   wasmPath: "/gazectl/wasm",    // self-hosted @mediapipe/tasks-vision wasm folder
   modelPath: "/gazectl/face_landmarker.task",
+  eyeModel: true,               // BlazeGaze eye model (assets/blazegaze.onnx + ort/ from copy-assets)
+  eyeModelPath: "/gazectl",
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
+  // Desktop features on the web, each measured with tools/sim.mjs (docs/IMPROVEMENTS.md):
+  confirmRisky: true,           // Pay/Send/Delete... ask Confirm / Cancel (false pays 0.73 -> 0 /min)
+  picker: true,                 // links too close together: "Which one?" big tiles (right 16% -> 70%)
+  keyboard: true,               // gaze keyboard for text fields (one-step groups + prediction)
+  reading: false,               // reading mode: scrolls when you read at the bottom (menu toggles it)
+  speak: false,                 // say what was selected (speechSynthesis)
+  worker: true,                 // run the tracker in a Web Worker (falls back to this thread)
+  workerPath: "/gazectl/gazectl-worker.js",
+  metricsUrl: null,             // opt-in anonymous accuracy numbers (src/metrics.js); also needs the user's consent
+  lang: null,                   // "en" | "zh" | "ms" | "ta"; default: the page's <html lang>, else the browser's
 };
 
 /** Every eye movement and what the web version does with it, exactly as implemented
  *  here. Shown in the menu's Controls page and in the settings toggle. */
 export const CONTROLS = [
-  ["Look at a button or link and hold", "The ring fills (1 s), then it is clicked. A text box gets the cursor instead."],
-  ["Look at Pay, Send, Delete, Buy…", "Same, but the ring takes twice as long, so it cannot happen by accident."],
+  ["Look at a button or link and hold", "The ring fills (1 s), then it is clicked. A text box opens the gaze keyboard."],
+  ["Look at Pay, Send, Delete, Buy…", "Asks first: look at Confirm to go ahead, or Cancel."],
+  ["Look at small links close together", "“Which one?” shows them as big tiles; look at the one you want."],
   ["Look away before the ring is full", "Nothing is clicked; the ring starts again next time."],
   ["Eyes jump across the screen", "The ring waits: it only fills while your eyes rest."],
   ["Blink", "Ignored: the cursor stays where it was."],
   ["Look at ▼ or ▲ (right edge)", "Scrolls down or up; keeps scrolling every 0.4 s while you look."],
-  ["Look at Menu (top right)", "Opens this menu: back, forward, top, bottom, slower, faster, recalibrate…"],
+  ["Look at Menu (top right)", "Opens this menu: back, forward, top, bottom, reading mode, slower, faster, recalibrate…"],
   ["Look at Pause eye control", "Nothing reacts to your eyes until you look at Resume."],
   ["Face not seen (left the camera)", "Nothing can be clicked until your face is back."],
   ["Press Esc three times (keyboard)", "Turns eye control off at once and releases the camera."],
@@ -58,7 +81,11 @@ export function collectTargets(root = document) {
     const top = document.elementFromPoint(cx, cy);
     if (top && top !== el && !el.contains(top) && !top.contains(el) && !top.closest("[data-gazectl-ui]")) continue;   // hidden under a modal
     const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-    out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, risky: RISKY.test(label) && label.split(/\s+/).length <= 4 });
+    // data-gaze-risky marks an action the word list misses (e.g. "Transfer"); ="false" opts out
+    const mark = el.getAttribute("data-gaze-risky");
+    const riskyLabel = mark != null ? mark !== "false" : RISKY.test(label) && label.split(/\s+/).length <= 4;
+    // with confirmRisky the Confirm tile is the guard, so the look itself is a normal one
+    out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, riskyLabel, risky: riskyLabel && !GazeCtl.opts.confirmRisky });
     if (out.length >= 400) break;
   }
   return out;
@@ -89,6 +116,10 @@ class GazeCtlImpl extends Emitter {
     this.snapped = null;
     this.escs = [];
     this._onKey = (e) => this._key(e);
+    // Back from another tab or window: what the eyes did elsewhere must not finish a dwell here.
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") { this.dwell?.reset(); this.fix?.reset(); this.snapped = null; }
+    });
   }
 
   configure(o) { Object.assign(this.opts, o); return this; }
@@ -107,6 +138,7 @@ class GazeCtlImpl extends Emitter {
   async enable(opts = {}) {
     if (this.isEnabled()) return this.state;
     this.configure(opts);
+    setLang(this.opts.lang || document.documentElement.lang || navigator.language);
     const gen = (this._gen = (this._gen || 0) + 1);
     this._set("starting");
     // the Esc x3 off switch works from the first moment, also while the tracker loads
@@ -118,6 +150,7 @@ class GazeCtlImpl extends Emitter {
       this._check(gen);
       this.source = src;
       this._ui();
+      if (this.opts.reading) this._setReading(true);
       if (src === "camera") await this._startCamera(gen);
       this._check(gen);
       try { localStorage.setItem(PREF, "1"); localStorage.setItem(SRC, src); } catch {}
@@ -156,10 +189,28 @@ class GazeCtlImpl extends Emitter {
       ws.onerror = () => done(false);
       ws.onmessage = (m) => {
         let d; try { d = JSON.parse(m.data); } catch { return; }
-        if (d.type === "hello") { this.ws = ws; ws.onmessage = (mm) => this._onStream(mm); ws.onclose = () => this.isEnabled() && this._set("error", { error: "desktop gaze stream closed" }); done(true); }
+        if (d.type === "hello") { this.ws = ws; ws.onmessage = (mm) => this._onStream(mm); ws.onclose = () => this._streamLost(); done(true); }
         else if (d.type === "denied") done(false);
       };
     });
+  }
+
+  /** The desktop app's stream dropped (app restarted, PC slept): try again every 2 s for a
+   *  minute; with source "auto", fall back to the camera after 3 tries. */
+  async _streamLost() {
+    if (!this.isEnabled() || this.source !== "desktop") return;
+    const gen = this._gen;
+    this._set("reconnecting");
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (gen !== this._gen || this.state !== "reconnecting") return;
+      if (await this._tryStream(1500)) { this.dwell?.reset(); return this._set("on"); }
+      if (i === 2 && this.opts.source === "auto") {
+        try { this.source = "camera"; await this._startCamera(gen); if (!this.cal) await this.calibrate(); else this._set("on"); return; }
+        catch (e) { if (e === CANCELLED) return; this.source = "desktop"; }
+      }
+    }
+    this._teardown(); this._set("error", { error: "The gazectl desktop app's gaze stream stopped." });
   }
 
   _onStream(m) {
@@ -178,42 +229,178 @@ class GazeCtlImpl extends Emitter {
     const v = (this.video = document.createElement("video"));
     v.muted = true; v.playsInline = true; v.srcObject = this.stream;
     await v.play();
+    // Camera unplugged or permission revoked: say so, and come back by itself when a
+    // camera appears again (devicechange) instead of leaving a dead cursor on screen.
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      if (this.stream !== stream || !this.isEnabled()) return;
+      this._teardown(); this._set("error", { error: t("The camera was disconnected or blocked. Eye control will come back when it is available.") });
+      const retry = async () => {
+        navigator.mediaDevices.removeEventListener?.("devicechange", retry);
+        if (this.state === "error" && this.preferred) this.enable().catch(() => navigator.mediaDevices.addEventListener?.("devicechange", retry));
+      };
+      navigator.mediaDevices.addEventListener?.("devicechange", retry);
+    });
+    this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(this.opts.dwell);
+    // Preferred: the tracker in a Web Worker (main thread ~1 ms per frame instead of ~20,
+    // tools/perf.mjs). Falls back to this thread if the browser or bundler can't.
+    if (this.opts.worker && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
+      try { await this._startWorker(gen, v); return; } catch (e) { if (e === CANCELLED) throw e; console.warn("gazectl: worker off:", e.message); }
+    }
     const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
     const fs = await FilesetResolver.forVisionTasks(this.opts.wasmPath);
     const lm = await FaceLandmarker.createFromOptions(fs, {
-      baseOptions: { modelAssetPath: this.opts.modelPath, delegate: "GPU" },
+      baseOptions: { modelAssetPath: this.opts.modelPath, delegate: this.opts.delegate || "GPU" },
       runningMode: "VIDEO", numFaces: 1, outputFacialTransformationMatrixes: true,
     });
     if (gen !== this._gen) { lm.close(); throw CANCELLED; }
     this.lm = lm;
-    this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(this.opts.dwell);
-    this.cal = Calibration.fromJSON(JSON.parse(localStorage.getItem(CAL) || "null"));
+    // The eye model is optional: without it (old browser, assets missing) the landmark
+    // features still work, only less accurately (docs/IMPROVEMENTS.md, web round).
+    this.eye = null; this.eyeOut = null;
+    if (this.opts.eyeModel) {
+      try {
+        const { BlazeGaze } = await import("./blazegaze.js");
+        this.eye = await BlazeGaze.create(this.opts.eyeModelPath);
+        this.eyeCanvas = new OffscreenCanvas(v.videoWidth || 640, v.videoHeight || 480);
+      } catch (e) { console.warn("gazectl: eye model off:", e.message); }
+      if (gen !== this._gen) throw CANCELLED;
+    }
+    this._loadCal(!!this.eye);
     let lastT = -1;
     const loop = () => {
       if (!this.lm) return;
       if (v.currentTime !== lastT && v.readyState >= 2) {
         lastT = v.currentTime;
-        const r = this.lm.detectForVideo(v, performance.now());
+        const t0 = performance.now();
+        const r = this.lm.detectForVideo(v, t0);
         this._frame(r);
+        this._stat(t0, true);
       }
       this.raf = requestAnimationFrame(loop);
     };
     loop();
   }
 
+  _loadCal(haveEye) {
+    this.cal = Calibration.fromJSON(JSON.parse(localStorage.getItem(CAL) || "null"));
+    // a calibration that used the eye model can't run without it: calibrate again
+    if (this.cal?.model.includes("cnn") && !haveEye) this.cal = null;
+    this._loadLearned();
+  }
+
+  async _startWorker(gen, v) {
+    // A prebuilt, self-contained file from the self-hosted assets (scripts/build-worker.mjs):
+    // works the same under every bundler, and nothing is fetched from a CDN.
+    const w = new Worker(new URL(this.opts.workerPath, location.href), { type: "module" });
+    const ready = new Promise((res, rej) => {
+      w.onmessage = (m) => (m.data.type === "ready" ? res(m.data) : m.data.type === "error" ? rej(new Error(m.data.message)) : null);
+      w.onerror = (e) => rej(new Error(e.message || "worker failed to load"));
+    });
+    const o = this.opts;
+    w.postMessage({ type: "init", origin: location.href, wasmPath: o.wasmPath, modelPath: o.modelPath, delegate: o.delegate, eyeModel: o.eyeModel, eyeModelPath: o.eyeModelPath });
+    const info = await Promise.race([ready, new Promise((_, rej) => setTimeout(() => rej(new Error("worker start timed out")), 30000))]);
+    if (gen !== this._gen) { w.terminate(); throw CANCELLED; }
+    this.worker = w; this.lm = { close: () => w.terminate() }; this.eye = info.eye ? {} : null;
+    this._loadCal(info.eye);
+    let busy = false, lastT = -1; this.faceT = performance.now() / 1000;
+    w.onmessage = (m) => {
+      const d = m.data;
+      if (d.type === "frame") { busy = false; const t0 = performance.now(); this._onFeatures(d.f, performance.now() / 1000); this._stat(t0); if (d.f?.cnn?.every(Number.isFinite)) this.eyeOut = { t: d.t }; }
+      else if (d.type === "error") { busy = false; console.warn("gazectl worker:", d.message); }
+    };
+    const loop = () => {
+      if (this.worker !== w) return;
+      // Idle (no face for 2 s): 15 frames/s. The first frame with a face switches back to
+      // every frame, so a returning user is never tracked at the slow rate (the desktop
+      // dropped a CPU saver that also slowed tracking while paused: -2.9 pp clicks).
+      const now = performance.now() / 1000, idle = !this.opts.noIdle && now - (this.faceT ?? now) > 2;
+      if (!busy && v.currentTime !== lastT && v.readyState >= 2 && (!idle || now - (this.sentT ?? 0) >= 1 / 15)) {
+        lastT = v.currentTime; busy = true; this.sentT = now;
+        const t0 = performance.now();
+        createImageBitmap(v).then((bitmap) => w.postMessage({ type: "frame", bitmap, t: performance.now() / 1000 }, [bitmap])).catch(() => (busy = false));
+        this._stat(t0, true);
+      }
+      this.raf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  /** Main-thread cost per camera frame, for tools/perf.mjs (GazeCtl.stats). */
+  _stat(t0, frame = false) {
+    const st = (this.stats ||= { frames: 0, mainMs: 0, maxMs: 0, eyeRuns: 0 }), ms = performance.now() - t0;
+    if (frame) st.frames++;
+    st.mainMs += ms; st.maxMs = Math.max(st.maxMs, ms);
+  }
+
   _frame(r) {
     const t = performance.now() / 1000;
     const lms = r.faceLandmarks?.[0];
-    if (!lms) { this.lastFeat = null; if (this.state === "on") this.emit("gaze", null); this._gaze(null, t, false); return; }
+    if (!lms) return this._onFeatures(null, t);
     const W = this.video.videoWidth, H = this.video.videoHeight;
-    const f = features(lms.map((p) => ({ x: p.x * W, y: p.y * H })), r.facialTransformationMatrixes?.[0]?.data);
+    const px = lms.map((p) => ({ x: p.x * W, y: p.y * H })), mat = r.facialTransformationMatrixes?.[0]?.data;
+    const f = features(px, mat);
+    this._eyeModel(px, mat, t);
+    const fresh = this.eyeOut && t - this.eyeOut.t < 0.35;
+    f.cnn = fresh ? this.eyeOut.out : [NaN, NaN]; f.hid = fresh ? this.eyeOut.hid : null;
+    this._onFeatures(f, t);
+  }
+
+  /** Features of one camera frame (from this thread or the worker) -> cursor. */
+  _onFeatures(f, t) {
+    if (f) this.faceT = t;
+    if (!f) { this.lastFeat = null; if (this.state === "on") this.emit("gaze", null); this._gaze(null, t, false); return; }
     this.lastFeat = f;
     if (this.state === "calibrating" || !this.cal) return;
     if (this.cal.earOpen && f.ear < this.cal.earOpen * 0.65) return;   // blink: hold the cursor
-    const p = this.cal.predict(f);
+    const raw = this.cal.predict(f);
+    if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return;   // eye model not ready yet
+    if (this.oc.tick(t)) { this.head.refit(this.oc); this._saveLearned(); }
+    // learned from this user's clicks (OnlineCorrection, PersonalHead in core.js)
+    const q = this.oc.apply(raw.x, raw.y), d = this.head.apply(f.hid), p = { x: q.x + d.x, y: q.y + d.y };
+    this.raws.push({ t, raw, hid: f.hid }); while (this.raws.length && t - this.raws[0].t > 3) this.raws.shift();
     const m = this.med.push(p.x, p.y);
     const c = this.fix.update(m.x, m.y, t);
     this._gaze(c, t, this.fix.fixating);
+  }
+
+  /** Run the eye model on the current frame, at most EYE_HZ, never two at once (the
+   *  landmark loop must not wait for it: the cursor uses the latest finished result). */
+  _eyeModel(px, mat, t) {
+    if (!this.eye || this.eyeBusy || (this.eyeT && t - this.eyeT < 1 / EYE_HZ) || !mat) return;
+    this.eyeBusy = true; this.eyeT = t;
+    const c = this.eyeCanvas, x = c.getContext("2d", { willReadFrequently: true });
+    if (c.width !== this.video.videoWidth) { c.width = this.video.videoWidth; c.height = this.video.videoHeight; }
+    x.drawImage(this.video, 0, 0);
+    const img = x.getImageData(0, 0, c.width, c.height);
+    if (this.stats) this.stats.eyeRuns++;
+    this.eye.run(img, px, Array.from(mat)).then((o) => { if (o) this.eyeOut = { ...o, t }; })
+      .catch(() => {}).finally(() => { this.eyeBusy = false; });
+  }
+
+  // Click-learning state: kept per calibration (a new calibration starts it fresh, as
+  // its raw outputs mean something else).
+  _loadLearned() {
+    this.oc = new OnlineCorrection(innerWidth, innerHeight); this.head = new PersonalHead(); this.raws = [];
+    try {
+      const d = JSON.parse(localStorage.getItem(LEARN) || "null");
+      if (d && this.cal && d.key === JSON.stringify(this.cal.mx.w)) {
+        this.oc.pairs = d.pairs || []; this.oc.refit();
+        this.head.setCalibration(d.cal || []); (d.picks || []).forEach((r) => this.head.addPick(r)); this.head.refit(this.oc);
+      }
+    } catch {}
+  }
+  _saveLearned() {
+    try { localStorage.setItem(LEARN, JSON.stringify({ key: JSON.stringify(this.cal.mx.w), pairs: this.oc.pairs, cal: this.head.cal, picks: this.head.picks })); } catch {}
+  }
+  /** A dwell click on a page element: the user was looking at its centre. */
+  _learn(t, tgt) {
+    if (!this.oc || this.source !== "camera") return;
+    const since = this.raws.filter((r) => t - r.t <= this.dwell.dwellS);
+    const target = { x: tgt.x + tgt.w / 2, y: tgt.y + tgt.h / 2 };
+    if (!this.oc.add(since.map((r) => r.raw), target, { w: tgt.w, h: tgt.h }, t)) return;
+    const hs = since.map((r) => r.hid).filter(Boolean);
+    if (hs.length) this.head.addPick({ h: hs[0].map((_, j) => median(hs.map((h) => h[j]))),
+      raw: { x: median(since.map((r) => r.raw.x)), y: median(since.map((r) => r.raw.y)) }, t: target });
   }
 
   // ---------------------------------------------------------- selection
@@ -229,6 +416,10 @@ class GazeCtlImpl extends Emitter {
     this.snapped = p ? snap(p.x, p.y, tiles, radius, this.snapped) : null;
     // where the user was last reading (not on our tiles): the scroll arrows scroll that
     if (p && fixating && !String(this.snapped?.id).startsWith("gz:")) this.scrollAt = { x: p.x, y: p.y };
+    if (this.reader?.on && !this.menuEl && this.state === "on") {
+      const px = this.reader.update(t, p && fixating ? p.y : null);
+      if (px) (scrollerAt(this.scrollAt) ?? document.scrollingElement).scrollBy({ top: px, behavior: smooth() });
+    }
     const hit = this.dwell.update(t, this.snapped, p?.x, p?.y, fixating);
     if (hit) this._select(hit);
     this._draw();
@@ -252,7 +443,7 @@ class GazeCtlImpl extends Emitter {
   scroll(dir) {
     const box = scrollerAt(this.scrollAt) ?? document.scrollingElement;
     const h = box === document.scrollingElement ? innerHeight : box.clientHeight;
-    box.scrollBy({ top: dir * Math.round(h * 0.4), behavior: "smooth" });
+    box.scrollBy({ top: dir * Math.round(h * 0.4), behavior: smooth() });
     this.emit("scroll", { dir, element: box });
   }
 
@@ -263,10 +454,85 @@ class GazeCtlImpl extends Emitter {
     if (t.id === "gz:openmenu") return this.openMenu();
     if (String(t.id).startsWith("gz:menu:")) return this._menuPick(+t.id.slice(8));
     const el = t.el;
+    // Links too close together for this gaze error: ask which one (sim: right 16% -> 70%)
+    if (this.opts.picker && !t.picked) {
+      const c = { x: t.x + t.w / 2, y: t.y + t.h / 2 }, near = crowded(c.x, c.y, this.targets, Math.max(60, Math.min(200, this.cal?.cvPx || 100)));
+      if (near.length >= 2 && Math.min(t.w, t.h) < 48) return this.openPanel("Which one?", [near.map((n) => ({ label: n.label || n.el.tagName.toLowerCase(), run: () => this._select({ ...n, picked: true }) })), [{ label: "Close" }]]);
+    }
+    // Pay / Send / Delete...: a Confirm tile instead of only a longer look (false pays 0.73 -> 0 /min)
+    if (this.opts.confirmRisky && t.riskyLabel && !t.confirmed)
+      return this.openPanel(`${t.label}?`, [[{ label: `${tr("Confirm")}: ${t.label}`, run: () => this._select({ ...t, picked: true, confirmed: true }) }, { label: "Cancel" }]]);
+    this._learn(performance.now() / 1000, t);
+    this._say(t.label);
     this.emit("select", { element: el, label: t.label });
     el.focus?.({ preventScroll: true });
     const editable = el.matches("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true], select");
     if (!editable) el.click();
+    else if (this.opts.keyboard && !el.matches("select")) this.openKeyboard(el);
+  }
+
+  /** Screen readers hear selections and panels (the live region), even with speech off. */
+  _announce(text) { if (this.live) { this.live.textContent = ""; setTimeout(() => this.live && (this.live.textContent = text), 30); } }
+
+  _say(text) {
+    this._announce(text);
+    if (!this.opts.speak || !text || typeof speechSynthesis === "undefined") return;
+    speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(String(text).slice(0, 120)));
+  }
+
+  /** A panel of big gaze tiles over the page (menu, pickers, confirm, keyboard).
+   *  rows: [[{label, run, keep, cls}]]; a tile without run just closes the panel. */
+  openPanel(title, rows, { header = "", page = "panel" } = {}) {
+    if (!this.ui) return;
+    this.closeMenu();
+    const m = (this.menuEl = document.createElement("div"));
+    m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title);
+    this.menu = rows.flat().map((it) => ({ run: () => {}, ...it }));
+    let i = 0;
+    const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    m.innerHTML = `<h2>${esc(t(title))}</h2>${header ? `<p class="gz-typed" aria-live="polite">${esc(t(header))}</p>` : ""}` +
+      rows.map((r) => `<div class="gz-tiles gz-row">${r.map((it) => `<button type="button" data-i="${i++}" class="${it.cls || ""}">${esc(t(it.label))}</button>`).join("")}</div>`).join("");
+    m.setAttribute("aria-label", t(title)); this._announce(t(title));
+    m.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => this._menuPick(+b.dataset.i)));
+    this.ui.append(m);
+    this.menuPage = page; this.snapped = null; this.dwell?.reset();
+    this.emit("menu", { open: true, page });
+  }
+
+  // ---------------------------------------------------------- keyboard
+  /** One-step group keyboard (desktop app's measured layout): each look at a letter group
+   *  adds it to the word and the word is decoded from the groups, as on a phone keypad;
+   *  predictions learn the user's own words and phrases. Sim, 10 held-out phrases:
+   *  2.76 wpm (plain letter keys) -> 4.35 wpm, false selections 13.6 -> 9.6 /min;
+   *  repeated phrases with learning 4.13 -> 5.65 wpm. */
+  openKeyboard(el, state = null) {
+    this.predictor ||= new Predictor({ get: () => { try { return JSON.parse(localStorage.getItem("gazectl.words") || "null"); } catch { return null; } },
+      set: (o) => { try { localStorage.setItem("gazectl.words", JSON.stringify(o)); } catch {} } });
+    const P = this.predictor, k = (this.kb = state || { el, text: el.value ?? el.textContent ?? "", seq: [], spell: null });
+    const redraw = () => this.openKeyboard(el, k), typed = k.text;
+    const accept = (w) => { k.text = typed.replace(/[\w']*$/, "") + w + " "; k.seq = []; redraw(); };
+    const opts = k.seq.length ? P.decode(typed, k.seq) : [...P.suggestPhrases(typed).map((p) => "“" + p + "”"), ...P.suggest(typed)].slice(0, 4);
+    const pred = opts.map((w) => ({ label: w, keep: true, cls: "gz-pred", run: () => w.startsWith("“") ? (k.text = w.slice(1, -1) + " ", k.seq = [], redraw()) : accept(w) }));
+    const back = { label: "⌫", keep: true, run: () => { if (k.seq.length) k.seq.pop(); else k.text = typed.slice(0, -1); redraw(); } };
+    let groups;
+    if (k.spell) groups = [[...k.spell].map((c) => ({ label: c.toUpperCase(), keep: true, run: () => { k.text += c; k.spell = null; redraw(); } }))];
+    else {
+      const g = KEY_GROUPS.map((gr) => ({ label: gr.toUpperCase().split("").join(" "), keep: true, run: () => { if (k.spelling) { k.spell = gr; } else k.seq.push(gr); redraw(); } }));
+      groups = [g.slice(0, 3), g.slice(3)];
+    }
+    const best = k.seq.length ? P.decode(typed, k.seq, 1)[0] || "?".repeat(k.seq.length) : "";
+    const done = () => {
+      const text = k.text.trim();
+      if ("value" in el) { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      else el.textContent = text;
+      if (text) P.learn(text);
+      this.kb = null; this._say(text);
+    };
+    this.openPanel("Keyboard", [pred.concat(back), ...groups, [
+      { label: "space", keep: true, run: () => { k.text = typed + (k.seq.length ? (P.decode(typed, k.seq, 1)[0] || "") : "") + " "; k.seq = []; redraw(); } },
+      { label: k.spelling ? "Words" : "Spell…", keep: true, run: () => { k.spelling = !k.spelling; k.seq = []; k.spell = null; redraw(); } },
+      { label: "Done", run: done }, { label: "Close", run: () => (this.kb = null) },
+    ]], { header: (typed + best || tr("Type with your eyes…")) + "▏", page: "keyboard" });
   }
 
   // ---------------------------------------------------------- menu
@@ -274,20 +540,25 @@ class GazeCtlImpl extends Emitter {
   menuItems() {
     const se = document.scrollingElement;
     return [
-      ["Back", () => history.back()],
+      ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
+      [this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
       ["Forward", () => history.forward()],
-      ["Top of page", () => se.scrollTo({ top: 0, behavior: "smooth" })],
-      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: "smooth" })],
+      ["Top of page", () => se.scrollTo({ top: 0, behavior: smooth() })],
+      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: smooth() })],
       [this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
-      [`Slower (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(+0.3)],
-      [`Faster (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(-0.3)],
+      ["Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
+      ["Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
       ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
       ["Controls", () => this.openMenu("controls"), false, true],
       ["Pause eye control", () => this.pause()],
       ["Turn eye control off", () => this.disable()],
       ["Close menu", () => {}],
-    ].filter((i) => !i[2]).map(([label, run, , keep]) => ({ label, run, keep }));
+    ].filter((i) => !i[2]).map(([label, run, , keep, suffix]) => ({ label, run, keep, suffix }));
   }
+
+  /** Reading mode (desktop #11, sim: 15.4 s of not-reading per 120 lines -> 0): the page
+   *  scrolls a third of a screen after the gaze rests 0.8 s in the bottom third. */
+  _setReading(on) { (this.reader ||= new ReadingScroller(innerHeight)).on = on; this.reader.h = innerHeight; this.opts.reading = on; }
 
   _setDwell(d) {
     const v = Math.min(3, Math.max(0.5, Math.round(((this.dwell?.dwellS ?? 1) + d) * 10) / 10));
@@ -304,12 +575,12 @@ class GazeCtlImpl extends Emitter {
     const m = (this.menuEl = document.createElement("div"));
     m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", page === "controls" ? "Eye control: controls" : "Eye control menu");
     if (page === "controls") {
-      m.innerHTML = `<h2>What your eyes can do</h2><table>${CONTROLS.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
-        <div class="gz-tiles gz-row"><button type="button" data-i="0">Back to menu</button><button type="button" data-i="1">Close</button></div>`;
+      m.innerHTML = `<h2>${t("What your eyes can do")}</h2><table>${CONTROLS.map(([a, b]) => `<tr><th scope="row">${t(a)}</th><td>${t(b)}</td></tr>`).join("")}</table>
+        <div class="gz-tiles gz-row"><button type="button" data-i="0">${t("Back to menu")}</button><button type="button" data-i="1">${t("Close")}</button></div>`;
       this.menu = [{ label: "Back to menu", run: () => this.openMenu("main"), keep: true }, { label: "Close", run: () => {} }];
     } else {
       this.menu = this.menuItems();
-      m.innerHTML = `<h2>Menu</h2><div class="gz-tiles">${this.menu.map((it, i) => `<button type="button" data-i="${i}">${it.label}</button>`).join("")}</div>`;
+      m.innerHTML = `<h2>${t("Menu")}</h2><div class="gz-tiles">${this.menu.map((it, i) => `<button type="button" data-i="${i}">${t(it.label)}${it.suffix || ""}</button>`).join("")}</div>`;
     }
     m.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => this._menuPick(+b.dataset.i)));
     this.ui.append(m);
@@ -349,7 +620,7 @@ class GazeCtlImpl extends Emitter {
     const layer = document.createElement("div");
     layer.dataset.gazectlUi = "";
     layer.style.cssText = "position:fixed;inset:0;z-index:2147483646;background:rgba(10,12,20,.92);color:#fff;font:600 22px system-ui;display:flex;align-items:center;justify-content:center;text-align:center";
-    layer.innerHTML = '<p style="max-width:28em">Look at each dot until it disappears.<br><small style="font-weight:400">Keep your head still and comfortable. Esc three times turns eye control off.</small></p>';
+    layer.innerHTML = `<p style="max-width:28em">${t("Look at each dot until it disappears.")}<br><small style="font-weight:400">${t("Keep your head still and comfortable. Esc three times turns eye control off.")}</small></p>`;
     const dot = document.createElement("div");
     dot.style.cssText = "position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ffd400;box-shadow:0 0 0 6px rgba(255,212,0,.35);transition:transform .9s ease-in";
     layer.append(dot); document.body.append(layer);
@@ -377,7 +648,15 @@ class GazeCtlImpl extends Emitter {
     try {
       this.cal = Calibration.fit(samples);
       localStorage.setItem(CAL, JSON.stringify(this.cal));
+      // the personal head starts from 8 frames per dot, as measured (desktop personal.py)
+      const per = {}; for (const s of samples) if (s.f.hid) (per[s.x + "," + s.y] ||= []).push(s);
+      this._loadLearned();
+      this.head.setCalibration(Object.values(per).flatMap((a) => a.slice(-8)).map((s) => ({ h: s.f.hid, raw: this.cal.predict(s.f), t: { x: s.x, y: s.y } })));
+      this._saveLearned();
       this._set("on", { accuracyPx: Math.round(this.cal.cvPx) });
+      report(this.opts.metricsUrl, { sdk: VERSION, source: this.source, model: this.cal.model, eyeModel: samples.some((s) => s.f.hid),
+        accuracyPx: this.cal.cvPx, screenW: innerWidth, screenH: innerHeight, dwellS: this.dwell?.dwellS,
+        learnedClicks: this.head?.picks?.length ?? 0, lang: getLang() });
     } catch (e) {
       this._set("error", { error: e.message });
     }
@@ -391,9 +670,9 @@ class GazeCtlImpl extends Emitter {
     ui.dataset.gazectlUi = "";
     ui.innerHTML = `
       <div class="gz-cursor" aria-hidden="true"></div>
-      <button class="gz-pause" type="button">Pause eye control</button>
-      <button class="gz-menubtn" type="button" aria-haspopup="dialog">☰ Menu</button>
-      <div class="gz-strip"><button class="gz-up" type="button" aria-label="Scroll up">▲</button><button class="gz-down" type="button" aria-label="Scroll down">▼</button></div>
+      <button class="gz-pause" type="button">${t("Pause eye control")}</button>
+      <button class="gz-menubtn" type="button" aria-haspopup="dialog">${t("☰ Menu")}</button>
+      <div class="gz-strip"><button class="gz-up" type="button" aria-label="${t("Scroll up")}">▲</button><button class="gz-down" type="button" aria-label="${t("Scroll down")}">▼</button></div>
       <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
@@ -408,6 +687,8 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
         [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
+        [data-gazectl-ui] .gz-typed{font:600 28px system-ui;background:#fff;color:#111;padding:10px 16px;border-radius:10px;margin:0 0 8px}
+        [data-gazectl-ui] .gz-tiles button.gz-pred{background:#2b5a3a}
         [data-gazectl-ui] .gz-menu table{border-collapse:collapse;width:100%;font-size:20px}
         [data-gazectl-ui] .gz-menu th,[data-gazectl-ui] .gz-menu td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #fff3}
         [data-gazectl-ui] .gz-menu th{width:38%;color:#ffd400}
@@ -416,7 +697,13 @@ class GazeCtlImpl extends Emitter {
         [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-strip button:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
         .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
+        [data-gazectl-ui].gz-rtl .gz-pause{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menubtn{right:auto;left:212px}
+        [data-gazectl-ui].gz-rtl .gz-strip{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menu{direction:rtl} [data-gazectl-ui].gz-rtl .gz-menu th,[data-gazectl-ui].gz-rtl .gz-menu td{text-align:right}
+        @media (prefers-reduced-motion: reduce){[data-gazectl-ui] *{transition:none !important;animation:none !important}}
       </style>`;
+    // Right-to-left pages: the controls move to the left edge, where such a page's own
+    // navigation does not sit, and menu text runs right to left.
+    if (getComputedStyle(document.documentElement).direction === "rtl") ui.classList.add("gz-rtl");
     document.body.append(ui);
     this.cursor = ui.querySelector(".gz-cursor");
     this.pauseEl = ui.querySelector(".gz-pause");
@@ -434,9 +721,9 @@ class GazeCtlImpl extends Emitter {
       this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
       this.menuBtn.hidden = state === "paused";
       if (state !== "on") this.closeMenu();
-      this.pauseEl.textContent = state === "paused" ? "Resume eye control" : "Pause eye control";
+      this.pauseEl.textContent = t(state === "paused" ? "Resume eye control" : "Pause eye control");
       this.pauseEl.classList.toggle("gz-paused", state === "paused");
-      this.live.textContent = { on: "Eye control on", paused: "Eye control paused", calibrating: "Calibrating" }[state] ?? "";
+      this.live.textContent = t({ on: "Eye control on", paused: "Eye control paused", calibrating: "Calibrating" }[state] ?? "");
     });
   }
 
@@ -460,7 +747,7 @@ class GazeCtlImpl extends Emitter {
   _teardown() {
     cancelAnimationFrame(this.raf); clearInterval(this._scan);
     removeEventListener("keydown", this._onKey, true);
-    this.lm?.close?.(); this.lm = null;
+    this.lm?.close?.(); this.lm = null; this.worker = null;
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;

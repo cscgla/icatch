@@ -3,6 +3,7 @@
 // what turning it on does (camera, stays on this device), a status line, and the
 // ways back out. Operable by mouse, keyboard and - once on - by gaze itself.
 import { GazeCtl, CONTROLS } from "./gazectl.js";
+import { t, setLang } from "./i18n.js";
 
 const STATUS = {
   off: "Off",
@@ -10,8 +11,16 @@ const STATUS = {
   calibrating: "Calibrating: look at each dot",
   on: "On: look at a button to select it",
   paused: "Paused: look at Resume to continue",
+  reconnecting: "Reconnecting to the gazectl desktop app…",
   error: "Could not start",
 };
+
+const FLAGS = [
+  ["confirmRisky", "Ask before Pay, Send, Delete…"], ["picker", "“Which one?” for links close together"],
+  ["keyboard", "Gaze keyboard for text fields"], ["reading", "Reading mode (scroll while reading)"], ["speak", "Speak what is selected"],
+];
+const FLAG_DEFAULT = { confirmRisky: true, picker: true, keyboard: true, reading: false, speak: false, metrics: false };
+function flag(k) { try { const v = localStorage.getItem("gazectl.opt." + k); return v == null ? FLAG_DEFAULT[k] : v === "1"; } catch { return FLAG_DEFAULT[k]; } }
 
 // Server-side rendering (Next.js) evaluates this module where HTMLElement does not
 // exist; the element is only defined in the browser (customElements check below).
@@ -23,6 +32,7 @@ export class GazeCtlToggle extends Base {
   connectedCallback() {
     if (this.shadowRoot) return;
     const root = this.attachShadow({ mode: "open" });
+    setLang(this.getAttribute("lang") || GazeCtl.opts.lang || document.documentElement.lang || navigator.language);
     root.innerHTML = `
       <style>
         :host{display:block;font:16px/1.45 system-ui,sans-serif;color:inherit;max-width:40em}
@@ -44,23 +54,25 @@ export class GazeCtlToggle extends Base {
       </style>
       <div class="row">
         <button class="sw" id="sw" role="switch" aria-checked="false" aria-labelledby="lbl" aria-describedby="st help"></button>
-        <div><label id="lbl" for="sw">Eye control</label><div class="st" id="st" role="status" aria-live="polite">Off</div></div>
+        <div><label id="lbl" for="sw">${t("Eye control")}</label><div class="st" id="st" role="status" aria-live="polite">${t("Off")}</div></div>
       </div>
-      <p id="help">Use your eyes to select buttons and links on this site: look at one and hold your gaze until the ring fills.
-      Turning this on uses your camera. Video is processed <b>only on this device</b> and is never sent anywhere.
-      To turn it off: this switch, the <b>Pause eye control</b> tile, or press <kbd>Esc</kbd> three times.</p>
-      <div class="acts" id="acts" hidden><button id="recal" type="button">Recalibrate</button><button id="menu" type="button">Open menu</button></div>
-      <details id="controls"><summary>Controls: what your eyes can do</summary>
-        <table>${CONTROLS.map(([a, b]) => `<tr><th scope="row">${a}</th><td>${b}</td></tr>`).join("")}</table></details>
-      <details><summary>Options</summary>
-        <p><label for="src" style="font-weight:400;font-size:1em">Eye tracker:</label>
+      <p id="help">${t("Use your eyes to select buttons and links on this site: look at one and hold your gaze until the ring fills.")}
+      ${t("Turning this on uses your camera. Video is processed only on this device and is never sent anywhere.")}
+      ${t("To turn it off: this switch, the Pause eye control tile, or press Esc three times.")}</p>
+      <div class="acts" id="acts" hidden><button id="recal" type="button">${t("Recalibrate")}</button><button id="menu" type="button">${t("Open menu")}</button></div>
+      <details id="controls"><summary>${t("Controls: what your eyes can do")}</summary>
+        <table>${CONTROLS.map(([a, b]) => `<tr><th scope="row">${t(a)}</th><td>${t(b)}</td></tr>`).join("")}</table></details>
+      <details><summary>${t("Options")}</summary>
+        <p><label for="src" style="font-weight:400;font-size:1em">${t("Eye tracker:")}</label>
         <select id="src">
           <option value="auto">Automatic (gazectl desktop app if running, else this camera)</option>
           <option value="camera">This browser and camera</option>
           <option value="desktop">gazectl desktop app</option>
         </select></p>
-        <p><label for="dw" style="font-weight:400;font-size:1em">Dwell time:</label>
-        <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> seconds</p>
+        <p><label for="dw" style="font-weight:400;font-size:1em">${t("Dwell time:")}</label>
+        <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> ${t("seconds")}</p>
+        ${FLAGS.map(([k, label]) => `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="${k}"> ${t(label)}</label></p>`).join("")}
+        ${GazeCtl.opts.metricsUrl ? `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="metrics"> ${t("Share anonymous accuracy numbers (no video, no face data)")}</label></p>` : ""}
       </details>`;
     const $ = (id) => root.getElementById(id);
     this.sw = $("sw"); this.st = $("st"); this.acts = $("acts");
@@ -68,6 +80,13 @@ export class GazeCtlToggle extends Base {
       $("src").value = localStorage.getItem("gazectl.source.choice") || this.getAttribute("source") || "auto";
       $("dw").value = localStorage.getItem("gazectl.dwell") || this.getAttribute("dwell") || "1.0";
     } catch {}
+    // Caregiver settings: saved in this browser, applied at once and on every start.
+    root.querySelectorAll("input[data-flag]").forEach((cb) => {
+      const k = cb.dataset.flag;
+      cb.checked = flag(k);
+      cb.onchange = () => { try { localStorage.setItem("gazectl.opt." + k, cb.checked ? "1" : "0"); } catch {}
+        GazeCtl.configure({ [k]: cb.checked }); if (k === "reading" && GazeCtl.isEnabled()) GazeCtl._setReading(cb.checked); };
+    });
     $("src").onchange = (e) => { try { localStorage.setItem("gazectl.source.choice", e.target.value); } catch {} };
     $("dw").onchange = (e) => { try { localStorage.setItem("gazectl.dwell", e.target.value); } catch {} if (GazeCtl.dwell) GazeCtl.dwell.dwellS = +e.target.value; };
     $("recal").onclick = () => GazeCtl.calibrate();
@@ -86,7 +105,7 @@ export class GazeCtlToggle extends Base {
   async toggle() {
     if (GazeCtl.isEnabled()) return GazeCtl.disable();
     try {
-      await GazeCtl.enable({ source: this._src?.value || "auto", dwell: +(this._dw?.value || 1) });
+      await GazeCtl.enable({ source: this._src?.value || "auto", dwell: +(this._dw?.value || 1), ...Object.fromEntries(FLAGS.map(([k]) => [k, flag(k)])) });
     } catch { /* shown via the state event */ }
   }
 
@@ -95,7 +114,7 @@ export class GazeCtlToggle extends Base {
     const on = state !== "off" && state !== "error";
     this.sw.setAttribute("aria-checked", String(on));
     this.sw.disabled = state === "starting";
-    this.st.textContent = state === "error" ? `${STATUS.error}: ${error}` : STATUS[state] + (on && source === "desktop" ? " (desktop app)" : "");
+    this.st.textContent = state === "error" ? `${t(STATUS.error)}: ${error}` : t(STATUS[state]) + (on && source === "desktop" ? " (desktop app)" : "");
     this.st.classList.toggle("err", state === "error");
     this.acts.hidden = !(state === "on" || state === "paused");
     this.dispatchEvent(new CustomEvent("change", { detail: { state, enabled: on } }));

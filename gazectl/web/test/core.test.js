@@ -98,3 +98,40 @@ it("maps screen px into the viewport", () => {
   const win = { screenX: 100, screenY: 50, outerWidth: 1216, innerWidth: 1200, outerHeight: 900, innerHeight: 800 };
   expect(screenToViewport(108 + 10, 50 + 100 - 8 + 20, win)).toEqual({ x: 10, y: 20 });
 });
+
+import { bestModel, OnlineCorrection, PersonalHead } from "../src/core.js";
+import { homography } from "../src/blazegaze.js";
+
+it("model choice: eye model + lid when every frame has them, else axis + lid", () => {
+  expect(bestModel([{ dist: 50, cnn: [0.1, 0.2], lid: 0.1 }])).toBe("geo+cnn+lu");
+  expect(bestModel([{ dist: 50, cnn: [NaN, NaN], lid: 0.1 }])).toBe("axis+lu");
+});
+
+it("click-learning fixes a gaze that falls short of the target", () => {
+  const oc = new OnlineCorrection(1000, 800);
+  for (let i = 0; i < 30; i++) {
+    const tx = 100 + (i % 6) * 160, ty = 100 + Math.floor(i / 6) * 150;
+    const raw = { x: 500 + (tx - 500) * 0.6 + 30, y: 400 + (ty - 400) * 0.6 };
+    oc.add(Array(5).fill(raw), { x: tx, y: ty }, { w: 80, h: 40 }, i);
+  }
+  oc.tick(100);
+  const p = oc.apply(500 + 400 * 0.6 + 30, 400);
+  expect(Math.abs(p.x - 900)).toBeLessThan(60);
+  oc.add(Array(5).fill({ x: 0, y: 0 }), { x: 900, y: 700 }, { w: 80, h: 40 }, 200); oc.cancel(); oc.tick(1e9);
+  expect(oc.pairs.length).toBe(30);   // an undone click is never learned
+});
+
+it("personal head learns an offset tied to how the eyes look", () => {
+  const h = new PersonalHead(), row = (a, err) => ({ h: [a, 1 - a, ...Array(14).fill(0)], raw: { x: 0, y: 0 }, t: { x: err, y: 0 } });
+  h.setCalibration(Array.from({ length: 40 }, (_, i) => row(i % 2, (i % 2) * 100)));
+  for (let i = 0; i < 10; i++) h.addPick(row(i % 2, (i % 2) * 100));
+  h.refit(null);
+  // strongly regularised (RIDGE 300, as measured): it moves the right way, cautiously
+  expect(h.apply(row(1, 0).h).x - h.apply(row(0, 0).h).x).toBeGreaterThan(5);
+});
+
+it("homography maps the 4 corners", () => {
+  const H = homography([[10, 20], [12, 300], [400, 310], [390, 15]], [[0, 0], [0, 512], [512, 512], [512, 0]]);
+  const [x, y, w] = [0, 1, 2].map((r) => H[r][0] * 400 + H[r][1] * 310 + H[r][2]);
+  expect(Math.hypot(x / w - 512, y / w - 512)).toBeLessThan(1e-6);
+});

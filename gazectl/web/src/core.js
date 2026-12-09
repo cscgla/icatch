@@ -7,12 +7,21 @@
 export const R_CORNERS = [33, 133], L_CORNERS = [362, 263];
 export const R_IRIS = 468, L_IRIS = 473;
 const R_EAR = [33, 160, 158, 133, 153, 144], L_EAR = [362, 385, 387, 263, 373, 380];
+const R_LID = [33, 133, 159], L_LID = [362, 263, 386];   // eye corners, upper-lid centre
 
 function ratio(p, [a, b], iris) {
   const ax = p[b].x - p[a].x, ay = p[b].y - p[a].y;
   const w = Math.hypot(ax, ay) + 1e-6, ux = ax / w, uy = ay / w;
   const rx = p[iris].x - (p[a].x + p[b].x) / 2, ry = p[iris].y - (p[a].y + p[b].y) / 2;
   return [(rx * ux + ry * uy) / w, (rx * -uy + ry * ux) / w];
+}
+
+/** Upper-lid centre's signed height above the corner line, in eye widths. The lid rides
+ *  up and down with the eye and on a webcam moves more pixels than the iris does
+ *  vertically (desktop calibration.phi_y). */
+function lid(p, [a, b, u]) {
+  const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y, w = Math.hypot(dx, dy) + 1e-6;
+  return ((p[u].x - p[a].x) * dy / w + (p[u].y - p[a].y) * -dx / w) / w;
 }
 
 function ear(p, i) {
@@ -26,20 +35,46 @@ function ear(p, i) {
  *  both eyes) and head rotation, the inputs of the per-axis calibration. */
 export function features(pts, matrix) {
   const [rh, rv] = ratio(pts, R_CORNERS, R_IRIS), [lh, lv] = ratio(pts, L_CORNERS, L_IRIS);
-  let yaw = 0, pitch = 0;
+  let yaw = 0, pitch = 0, hx = 0, hy = 0, dist = 0;
   if (matrix && matrix.length === 16) {
     const r = (row, col) => matrix[col * 4 + row];
     yaw = Math.atan2(-r(2, 0), Math.hypot(r(0, 0), r(1, 0)));
     pitch = Math.atan2(r(2, 1), r(2, 2));
+    // Where the face's forward ray meets the camera plane, in cm (desktop tracker.head_ray):
+    // it already accounts for where the head IS, so sliding sideways needs no new weights.
+    const fz = r(2, 2), tz = r(2, 3);
+    if (fz >= 0.3 && tz <= -5) { const k = -tz / fz; hx = r(0, 3) + k * r(0, 2); hy = r(1, 3) + k * r(1, 2); dist = -tz; }
   }
-  return { h: (rh + lh) / 2, v: (rv + lv) / 2, yaw, pitch, ear: (ear(pts, R_EAR) + ear(pts, L_EAR)) / 2 };
+  return { h: (rh + lh) / 2, v: (rv + lv) / 2, yaw, pitch, hx, hy, dist,
+    lid: (lid(pts, R_LID) + lid(pts, L_LID)) / 2, ear: (ear(pts, R_EAR) + ear(pts, L_EAR)) / 2 };
 }
 
 // ------------------------------------------------------------- calibration
 // Linear, per axis, ridge: x from (iris h, yaw), y from (iris v, pitch). The desktop
 // measured this beating a 2nd-order polynomial (220 vs 410 px held out) and all-features
 // (227 vs 238 px): with ~12 dots, curvature and cross terms only fit noise.
-const colsX = (f) => [f.h, f.yaw], colsY = (f) => [f.v, f.pitch];
+// Models (same names as the desktop's calibration.MODELS):
+//   axis    iris + head rotation
+//   geo     head ray on the screen plane + eye rotation scaled by distance
+//   +cnn    + the eye model's output (f.cnn, see blazegaze.js) as one more column per axis
+//   +lu     + upper-lid height for y
+// Which one is used depends on what every calibration frame has (Calibration.fit).
+export const MODELS = ["axis", "axis+lu", "geo", "geo+lu", "geo+cnn", "geo+cnn+lu"];
+function colsX(f, m = "axis") {
+  if (!m.startsWith("geo")) return [f.h, f.yaw];
+  return m.includes("cnn") ? [f.hx, f.dist * f.h, f.cnn[0]] : [f.hx, f.dist * f.h];
+}
+function colsY(f, m = "axis") {
+  const c = !m.startsWith("geo") ? [f.v, f.pitch] : m.includes("cnn") ? [f.hy, f.dist * f.v, f.cnn[1]] : [f.hy, f.dist * f.v];
+  return m.endsWith("+lu") ? [...c, f.lid] : c;
+}
+/** The richest model every sample supports. */
+export function bestModel(fs) {
+  const ok = (k) => fs.every((f) => Number.isFinite(k(f)));
+  const geo = ok((f) => f.dist) && fs.every((f) => f.dist > 0), cnn = geo && ok((f) => f.cnn?.[0]) && ok((f) => f.cnn?.[1]);
+  // Without the eye model, axis beats geo on the web bench (4.31 vs 4.42 deg with the lid).
+  return (cnn ? "geo+cnn" : "axis") + (ok((f) => f.lid) ? "+lu" : "");
+}
 export const RIDGE_GRID = [0.03, 0.1, 0.3];
 
 function solve(A, b) {   // Gaussian elimination, small systems only
@@ -71,22 +106,22 @@ function ridgeAxis(C, y, lam) {
 const applyAxis = (m, c) => m.w[0] + c.reduce((s, v, j) => s + m.w[j + 1] * (v - m.mean[j]) / m.std[j], 0);
 
 export class Calibration {
-  constructor(mx, my, cvPx, earOpen) { Object.assign(this, { mx, my, cvPx, earOpen }); }
-  predict(f) { return { x: applyAxis(this.mx, colsX(f)), y: applyAxis(this.my, colsY(f)) }; }
-  toJSON() { return { mx: this.mx, my: this.my, cvPx: this.cvPx, earOpen: this.earOpen }; }
-  static fromJSON(o) { return o && o.mx ? new Calibration(o.mx, o.my, o.cvPx, o.earOpen) : null; }
+  constructor(mx, my, cvPx, earOpen, model = "axis") { Object.assign(this, { mx, my, cvPx, earOpen, model }); }
+  predict(f) { return { x: applyAxis(this.mx, colsX(f, this.model)), y: applyAxis(this.my, colsY(f, this.model)) }; }
+  toJSON() { return { mx: this.mx, my: this.my, cvPx: this.cvPx, earOpen: this.earOpen, model: this.model }; }
+  static fromJSON(o) { return o && o.mx ? new Calibration(o.mx, o.my, o.cvPx, o.earOpen, o.model || "axis") : null; }
 
-  static fitLam(samples, lam) {
-    return new Calibration(ridgeAxis(samples.map((s) => colsX(s.f)), samples.map((s) => s.x), lam),
-      ridgeAxis(samples.map((s) => colsY(s.f)), samples.map((s) => s.y), lam), NaN, NaN);
+  static fitLam(samples, lam, model = "axis") {
+    return new Calibration(ridgeAxis(samples.map((s) => colsX(s.f, model)), samples.map((s) => s.x), lam),
+      ridgeAxis(samples.map((s) => colsY(s.f, model)), samples.map((s) => s.y), lam), NaN, NaN, model);
   }
 
   /** Leave-one-dot-out error of each dot (median gaze vs the dot), fitted without it. */
-  static heldOut(samples, lam) {
+  static heldOut(samples, lam, model = "axis") {
     const key = (s) => `${s.x},${s.y}`, dots = [...new Set(samples.map(key))];
     if (dots.length < 4) return [];
     return dots.map((d) => {
-      const test = samples.filter((s) => key(s) === d), cal = Calibration.fitLam(samples.filter((s) => key(s) !== d), lam);
+      const test = samples.filter((s) => key(s) === d), cal = Calibration.fitLam(samples.filter((s) => key(s) !== d), lam, model);
       const ps = test.map((s) => cal.predict(s.f));
       return Math.hypot(median(ps.map((p) => p.x)) - test[0].x, median(ps.map((p) => p.y)) - test[0].y);
     });
@@ -94,15 +129,15 @@ export class Calibration {
 
   /** samples: [{f, x, y}] - features and the dot (viewport px) being looked at.
    *  Ridge strength picked per user by held-out error, as on the desktop. */
-  static fit(samples) {
+  static fit(samples, model = bestModel(samples.map((s) => s.f))) {
     if (samples.length < 20) throw new Error("Too few calibration samples - was the face visible?");
     let best = null;
     for (const lam of RIDGE_GRID) {
-      const e = Calibration.heldOut(samples, lam);
+      const e = Calibration.heldOut(samples, lam, model);
       const m = e.length ? e.reduce((a, b) => a + b, 0) / e.length : Infinity;
       if (!best || m < best.m) best = { m, lam, med: e.length ? median(e) : NaN };
     }
-    const cal = Calibration.fitLam(samples, best.lam);
+    const cal = Calibration.fitLam(samples, best.lam, model);
     cal.cvPx = best.med; cal.earOpen = median(samples.map((s) => s.f.ear));
     return cal;
   }
@@ -204,7 +239,7 @@ export class Dwell {
     }
     // eyes travelling, not resting: the ring neither fills nor resets
     if (!fixating) { this.since += t - prev; return null; }
-    const need = target.repeat && this.lastId === target.id ? Dwell.REPEAT_S : this.dwellS * (target.risky ? 2 : 1);
+    const need = target.repeat && this.lastId === target.id ? Dwell.REPEAT_S : this.dwellS * (target.dwellMul ?? (target.risky ? 2 : 1));
     this.progress = Math.min(1, (t - this.since) / need);
     if (this.progress < 1) return null;
     this.cool = t + (target.repeat ? 0 : this.cooldownS);
@@ -222,4 +257,79 @@ export function screenToViewport(x, y, win) {
   const left = win.screenX + (win.outerWidth - win.innerWidth) / 2;
   const top = win.screenY + (win.outerHeight - win.innerHeight) - (win.outerWidth - win.innerWidth) / 2;
   return { x: x - left, y: y - top };
+}
+
+// ------------------------------------------------------------- learning from clicks
+// Port of the desktop's recal.py: every confirmed click is a free calibration point
+// (the user was looking at the target). From the last 40 (raw gaze, target) pairs,
+// per axis, fit screen = c + a + b * (raw - c), recency-weighted and pulled toward "no
+// change" so a handful of clicks can't swing it. Gain and offset are clamped: a run of
+// wrong snaps can bend the map, never flip or fling it. Pairs commit after 3 s without
+// an undo (Back / Esc), so a click the user takes back is never learned.
+export const RECAL = { MAX_PAIRS: 40, HALF_LIFE: 20, COMMIT_S: 3, MAX_TARGET_PX: 400, GAIN: [0.7, 2.5], OFFSET_LIM: 250,
+  PRIOR_OFFSET_N: 0.5, PRIOR_GAIN_N: 2, PRIOR_SPREAD: 300 };
+export class OnlineCorrection {
+  constructor(W, H) { Object.assign(this, { W, H, a: [0, 0], b: [1, 1], pairs: [], pending: [] }); }
+  apply(x, y) {
+    const c = [this.W / 2, this.H / 2];
+    return { x: c[0] + this.a[0] + this.b[0] * (x - c[0]), y: c[1] + this.a[1] + this.b[1] * (y - c[1]) };
+  }
+  /** raw: [{x, y}] raw (uncorrected) gaze while the user dwelt; target centre and size. */
+  add(raw, target, size, t) {
+    if (raw.length < 5 || Math.max(size.w, size.h) > RECAL.MAX_TARGET_PX) return false;
+    this.pending.push({ x: median(raw.map((p) => p.x)), y: median(raw.map((p) => p.y)), tx: target.x, ty: target.y, t });
+    return true;
+  }
+  cancel() { this.pending.pop(); }
+  tick(t) {
+    const done = this.pending.filter((p) => t - p.t >= RECAL.COMMIT_S);
+    if (!done.length) return false;
+    this.pending = this.pending.filter((p) => t - p.t < RECAL.COMMIT_S);
+    this.pairs = [...this.pairs, ...done].slice(-RECAL.MAX_PAIRS);
+    this.refit();
+    return true;
+  }
+  refit() {
+    const n = this.pairs.length, w = this.pairs.map((_, i) => 0.5 ** ((n - 1 - i) / RECAL.HALF_LIFE));
+    [["x", "tx", this.W / 2], ["y", "ty", this.H / 2]].forEach(([k, tk, c], ax) => {
+      const u = this.pairs.map((p) => p[k] - c), z = this.pairs.map((p) => p[tk] - c);
+      const S = (f) => w.reduce((s, wi, i) => s + wi * f(i), 0), la = RECAL.PRIOR_OFFSET_N, lb = RECAL.PRIOR_GAIN_N * RECAL.PRIOR_SPREAD ** 2;
+      const [, b] = solve([[S(() => 1) + la, S((i) => u[i])], [S((i) => u[i]), S((i) => u[i] * u[i]) + lb]], [S((i) => z[i]), S((i) => u[i] * z[i]) + lb]);
+      this.b[ax] = Math.min(RECAL.GAIN[1], Math.max(RECAL.GAIN[0], b));
+      const a = S((i) => z[i] - this.b[ax] * u[i]) / (S(() => 1) + la);
+      this.a[ax] = Math.min(RECAL.OFFSET_LIM, Math.max(-RECAL.OFFSET_LIM, a));
+    });
+  }
+  toJSON() { return { pairs: this.pairs }; }
+}
+
+// ------------------------------------------------------------- personal eye-model head
+// Port of the desktop's personal.py: learns the error this user still has after the
+// calibration and click-learning, as a ridge regression on the eye model's 16-number
+// hidden layer (how this person's eyes look right now: lid shape, iris shading). Trained
+// on their calibration frames plus confirmed clicks; switches on at MIN_PICKS clicks.
+export const HEAD = { RIDGE: 300, MIN_PICKS: 5 };
+export class PersonalHead {
+  constructor() { this.cal = []; this.picks = []; this.model = null; }
+  /** rows: [{h: number[16], raw: {x, y}, t: {x, y}}] */
+  setCalibration(rows) { this.cal = rows.filter((r) => r.h?.every(Number.isFinite)); this.picks = []; this.model = null; }
+  addPick(row) { if (row.h?.every(Number.isFinite)) this.picks = [...this.picks, row].slice(-RECAL.MAX_PAIRS); }
+  refit(oc) {
+    this.model = null;
+    if (this.picks.length < HEAD.MIN_PICKS || !this.cal.length) return;
+    const S = [...this.cal, ...this.picks], k = S[0].h.length, n = S.length;
+    const mu = Array.from({ length: k }, (_, j) => S.reduce((s, r) => s + r.h[j], 0) / n);
+    const sd = mu.map((m, j) => Math.sqrt(S.reduce((s, r) => s + (r.h[j] - m) ** 2, 0) / n) + 1e-6);
+    const Z = S.map((r) => [...r.h.map((v, j) => (v - mu[j]) / sd[j]), 1]);
+    const A = Array.from({ length: k + 1 }, (_, i) => Array.from({ length: k + 1 }, (_, j) =>
+      Z.reduce((s, z) => s + z[i] * z[j], 0) + (i === j && i < k ? HEAD.RIDGE : 0)));   // don't shrink the intercept
+    const res = S.map((r) => { const p = oc ? oc.apply(r.raw.x, r.raw.y) : r.raw; return [r.t.x - p.x, r.t.y - p.y]; });
+    const W = [0, 1].map((ax) => solve(A, Array.from({ length: k + 1 }, (_, i) => Z.reduce((s, z, m) => s + z[i] * res[m][ax], 0))));
+    this.model = { mu, sd, W };
+  }
+  apply(h) {
+    if (!this.model || !h?.every(Number.isFinite)) return { x: 0, y: 0 };
+    const { mu, sd, W } = this.model, z = [...h.map((v, j) => (v - mu[j]) / sd[j]), 1];
+    return { x: z.reduce((s, v, i) => s + v * W[0][i], 0), y: z.reduce((s, v, i) => s + v * W[1][i], 0) };
+  }
 }

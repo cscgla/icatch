@@ -1,4 +1,4 @@
-export type GazeState = "off" | "starting" | "calibrating" | "on" | "paused" | "error";
+export type GazeState = "off" | "starting" | "calibrating" | "on" | "paused" | "reconnecting" | "error";
 export interface StateEvent { state: GazeState; source: "camera" | "desktop" | null; error?: string; accuracyPx?: number }
 export interface GazeOptions {
   /** "auto": the gazectl desktop app's stream if it is running, else this camera. */
@@ -6,8 +6,21 @@ export interface GazeOptions {
   /** Seconds of looking that selects (risky buttons such as Pay/Delete take twice as long). */
   dwell?: number;
   wasmPath?: string; modelPath?: string; streamUrl?: string; dots?: number;
+  /** BlazeGaze eye model in the browser (default true; falls back to landmarks only). */
+  eyeModel?: boolean; eyeModelPath?: string;
+  /** Confirm tile for Pay/Send/Delete (default true), "Which one?" picker for crowded links
+   *  (true), gaze keyboard for text fields (true), reading mode (false), spoken feedback (false). */
+  confirmRisky?: boolean; picker?: boolean; keyboard?: boolean; reading?: boolean; speak?: boolean;
   /** Show the ▲ ▼ scroll tiles at the right edge (default true). */
   scrollStrip?: boolean;
+  /** Run the tracker in a Web Worker (default true) loaded from workerPath
+   *  (default "/gazectl/gazectl-worker.js", copied there by copy-assets). */
+  worker?: boolean; workerPath?: string;
+  /** Interface language: "en" | "zh" | "ms" | "ta" (default: <html lang>, then the browser). */
+  lang?: "en" | "zh" | "ms" | "ta" | string;
+  /** Where opt-in anonymous accuracy numbers go. Nothing is sent unless this is set AND the
+   *  user ticked "Share anonymous accuracy numbers" (off by default). See docs/PRIVACY.md. */
+  metricsUrl?: string | null;
 }
 export interface GazeCtlApi {
   readonly state: GazeState;
@@ -24,11 +37,15 @@ export interface GazeCtlApi {
   scroll(dir: -1 | 1): void;
   calibrate(): Promise<void>;
   forgetCalibration(): void;
+  /** Opens the gaze keyboard for a text field (also opens by itself when one is selected). */
+  openKeyboard(input: HTMLInputElement | HTMLTextAreaElement): void;
   on(e: "state", f: (s: StateEvent) => void): () => void;
   on(e: "gaze", f: (g: { x: number; y: number; fixation: boolean } | null) => void): () => void;
   on(e: "select", f: (s: { element: Element; label: string }) => void): () => void;
 }
 export const GazeCtl: GazeCtlApi;
+/** This package's version. */
+export const VERSION: string;
 /** [eye movement, what happens] rows, as shown on the Controls page. */
 export const CONTROLS: Array<[string, string]>;
 export class GazeCtlToggle extends HTMLElement { toggle(): Promise<void> }
