@@ -10,6 +10,9 @@ your mouse or, using your webcam, with your eyes. It was built for Hackrift 2026
 > **Demo only.** Every account, payment and post in this project is pretend. No money
 > moves and nothing is sent.
 
+Built for Hackrift 2026. See [our Devpost page]()
+for the pitch, video and team.
+
 ## Contents
 
 - [Features](#features)
