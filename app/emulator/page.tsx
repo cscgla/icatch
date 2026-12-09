@@ -285,6 +285,286 @@ function HomeScreen({ onOpen }: { onOpen: (id: AppId) => void }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Quick controls (bottom sheet) + floating iCATCH button              */
+/* ------------------------------------------------------------------ */
+
+function QuickToggleRow({
+  icon,
+  label,
+  on,
+  onToggle,
+  divider = false,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  on: boolean;
+  onToggle: () => void;
+  divider?: boolean;
+}) {
+  const { progress, begin, cancel } = useHold(onToggle, 1500);
+  return (
+    <button
+      type="button"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onToggle();
+      }}
+      className={`flex w-full touch-none select-none items-center justify-between gap-3 p-3 text-left ${divider ? "border-t border-[#EAF0FF]" : ""}`}
+    >
+      <span className="flex items-center gap-3">
+        <span className="text-[#1F4FD8]">{icon}</span>
+        <span className="text-sm font-bold text-[#0B1F4B]">{label}</span>
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="text-xs font-semibold text-[#4B5563]">{on ? "On" : "Off"}</span>
+        {/* track fills blue left→right on hover while off */}
+        <span className={`relative flex h-6 w-11 items-center overflow-hidden rounded-full p-1 ${on ? "bg-[#1F4FD8]" : "bg-[#94A3B8]"}`}>
+          {!on && <span className="absolute inset-y-0 left-0 bg-[#1F4FD8]" style={{ width: `${progress * 100}%` }} />}
+          <span className={`relative z-10 h-4 w-4 rounded-full bg-white transition-transform ${on ? "translate-x-5" : "translate-x-0"}`} />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function QuickControls({ onClose, onOpenIcatch }: { onClose: () => void; onOpenIcatch: () => void }) {
+  const [eyeTracking, setEyeTracking] = useState(true);
+  const [readAloud, setReadAloud] = useState(false);
+  const [speechToText, setSpeechToText] = useState(false);
+  const [selectionSound, setSelectionSound] = useState(true);
+
+  return (
+    <div className="absolute inset-0 z-30 flex flex-col justify-end">
+      {/* scrim */}
+      <button type="button" aria-label="Close quick controls" onClick={onClose} className="absolute inset-0 bg-black/40" />
+
+      {/* sheet */}
+      <div className="relative z-10 rounded-t-3xl bg-[#F4F7FF] p-4 shadow-2xl">
+        {/* header */}
+        <div className="mb-3 flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <Image src="/logo.png" alt="iCatch" width={32} height={32} className="h-8 w-8 rounded-lg" />
+            <span className="text-lg font-extrabold text-[#0B1F4B]">Quick controls</span>
+          </span>
+          <HoldCloseButton onActivate={onClose} />
+
+        </div>
+
+        {/* Eye tracking */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#C9D3EA] bg-white p-4">
+          <div>
+            <p className="text-base font-bold text-[#0B1F4B]">Eye tracking</p>
+            <p className="text-sm text-[#4B5563]">{eyeTracking ? "On" : "Off"}</p>
+          </div>
+          <HoldFillButton label={eyeTracking ? "Pause" : "Resume"} onActivate={() => setEyeTracking((v) => !v)} />
+
+        </div>
+
+        {/* Voice and sound */}
+        <p className="mb-2 mt-4 text-sm font-semibold text-[#4B5563]">Voice and sound</p>
+        <div className="overflow-hidden rounded-2xl border border-[#C9D3EA] bg-white">
+          <QuickToggleRow icon={<QcSpeaker />} label="Read aloud" on={readAloud} onToggle={() => setReadAloud((v) => !v)} />
+          <QuickToggleRow icon={<QcMic />} label="Speech to text" on={speechToText} onToggle={() => setSpeechToText((v) => !v)} divider />
+          <QuickToggleRow icon={<QcBell />} label="Selection sound" on={selectionSound} onToggle={() => setSelectionSound((v) => !v)} divider />
+        </div>
+
+        {/* Open iCATCH */}
+        <HoldDarkButton label="Open iCATCH" onActivate={onOpenIcatch} />
+
+      </div>
+    </div>
+  );
+}
+
+/** Floating iCATCH button: hover-dwell fills a ring, then opens. Click too. */
+function Fab({ onActivate }: { onActivate: () => void }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1500);
+  const size = 56;
+  const stroke = 4;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+
+  return (
+    <button
+      type="button"
+      aria-label="Quick controls"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className="absolute bottom-24 right-4 z-20 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1F4FD8] shadow-xl transition-transform hover:scale-105 active:scale-95"
+    >
+      {/* dwell ring around the button */}
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="absolute inset-0">
+        {progress > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="#fff"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      <Image src="/logo.png" alt="iCatch" width={40} height={40} className="h-10 w-10 rounded-xl" />
+    </button>
+  );
+}
+
+/** Outlined button (Pause/Resume): hover fills blue left→right, then fires. */
+function HoldFillButton({ label, onActivate }: { label: string; onActivate: () => void }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1500);
+  return (
+    <button
+      type="button"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className="relative flex touch-none select-none items-center justify-center overflow-hidden rounded-xl border border-[#1F4FD8] bg-white px-6 py-3 text-sm font-bold text-[#1F4FD8]"
+    >
+      <span aria-hidden className="absolute inset-y-0 left-0 bg-[#1F4FD8]" style={{ width: `${progress * 100}%` }} />
+      <span className={`relative ${progress > 0.5 ? "text-white" : ""}`}>{label}</span>
+    </button>
+  );
+}
+
+/** Dark button (Open iCATCH): hover fills a ring beside the label, then fires. */
+function HoldDarkButton({ label, onActivate }: { label: string; onActivate: () => void }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1500);
+  const size = 22;
+  const stroke = 2.5;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+
+  return (
+    <button
+      type="button"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className="mt-4 flex h-14 w-full touch-none select-none items-center justify-center gap-3 rounded-2xl bg-[#0B1F4B] text-base font-bold text-white"
+    >
+      {/* dwell ring */}
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="flex-none">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth={stroke} />
+        {progress > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="#fff"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      {label}
+    </button>
+  );
+}
+
+/** Close (✕) button: hover-dwell ring, then fires. */
+function HoldCloseButton({ onActivate }: { onActivate: () => void }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1200);
+  const size = 32;
+  const stroke = 2.5;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <button
+      type="button"
+      aria-label="Close"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white shadow"
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="absolute inset-0">
+        {progress > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="#1F4FD8"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      <svg viewBox="0 0 24 24" className="h-4 w-4 text-[#0B1F4B]" fill="none" stroke="currentColor" strokeWidth={2.5}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+      </svg>
+    </button>
+  );
+}
+
+/* quick-controls icons */
+function QcSpeaker() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 9v6h4l5 4V5L8 9H4Z" />
+      <path strokeLinecap="round" d="M16 9a4 4 0 0 1 0 6" />
+    </svg>
+  );
+}
+function QcMic() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path strokeLinecap="round" d="M6 11a6 6 0 0 0 12 0M12 17v4" />
+    </svg>
+  );
+}
+function QcBell() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9" />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -296,6 +576,7 @@ export default function EmulatorPage() {
 
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
@@ -326,6 +607,20 @@ export default function EmulatorPage() {
         ) : (
           <HomeScreen onOpen={setOpenApp} />
         )}
+        {/* Floating iCATCH button (always visible, overlays every screen) */}
+        <Fab onActivate={() => setQuickOpen(true)} />
+
+        {/* Quick controls bottom sheet */}
+        {quickOpen && (
+          <QuickControls
+            onClose={() => setQuickOpen(false)}
+            onOpenIcatch={() => {
+              setQuickOpen(false);
+              setOpenApp("settings");
+            }}
+          />
+        )}
+
       </div>
     </div>
   );
