@@ -134,10 +134,12 @@ class GazeCtlImpl extends Emitter {
     return this.state;
   }
 
-  disable() {
+  /** keepPreference: turn off for now without changing the user's saved choice (used
+   *  while another eye-control system owns the page, see suspendGazeCtl in react.js). */
+  disable({ keepPreference = false } = {}) {
     this._gen = (this._gen || 0) + 1;
     this._teardown();
-    try { localStorage.setItem(PREF, "0"); } catch {}
+    if (!keepPreference) try { localStorage.setItem(PREF, "0"); } catch {}
     this._set("off");
   }
 

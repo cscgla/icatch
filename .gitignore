@@ -42,3 +42,6 @@ next-env.d.ts
 
 # gazectl tracker runtime + model, copied by `npm run gazectl:assets`
 /public/gazectl/
+
+# local test screenshots
+/test-screens/

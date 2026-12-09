@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useSuspendGazeCtl } from "@gazectl/web/react";
 import Image from "next/image";
 import Notch from "./notch";
 import FormApp from "../../components/form-app";
@@ -294,6 +295,9 @@ function HomeScreen({ onOpen }: { onOpen: (id: AppId) => void }) {
 
 export default function EmulatorPage() {
   // Gaze is scoped to /emulator: the provider mounts (and cleans up) with this page.
+  // The site-wide Eye control from /settings (gazectl/web) steps aside while this page
+  // is open, so there is never a second cursor or set of tiles; it comes back on leaving.
+  useSuspendGazeCtl();
   return (
     <GazeProvider>
       <Emulator />

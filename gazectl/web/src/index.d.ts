@@ -14,7 +14,7 @@ export interface GazeCtlApi {
   readonly preferred: boolean;
   configure(o: GazeOptions): this;
   enable(o?: GazeOptions): Promise<GazeState>;
-  disable(): void;
+  disable(o?: { keepPreference?: boolean }): void;
   isEnabled(): boolean;
   pause(): void; resume(): void;
   /** Opens the gaze menu ("main") or the list of what each eye movement does ("controls"). */

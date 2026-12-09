@@ -15,6 +15,17 @@ export function GazeCtlToggle({ restore = true, source, dwell, onChange, ...rest
   return createElement("gazectl-toggle", { ref, restore: restore ? "" : undefined, source, dwell, ...rest });
 }
 
+/** Mount on a page that has its own eye control (e.g. a gaze emulator): turns GazeCtl
+ *  off while the page is open - no second cursor, tiles or camera - and turns it back on
+ *  when the user leaves, if they had it on. The saved on/off choice is not changed. */
+export function useSuspendGazeCtl() {
+  useEffect(() => {
+    if (!GazeCtl.isEnabled()) return;
+    GazeCtl.disable({ keepPreference: true });
+    return () => { GazeCtl.enable().catch(() => {}); };
+  }, []);
+}
+
 export function useGazeCtl() {
   const [s, set] = useState({ state: GazeCtl.state });
   useEffect(() => GazeCtl.on("state", set), []);
