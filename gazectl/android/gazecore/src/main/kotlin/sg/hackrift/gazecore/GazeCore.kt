@@ -325,7 +325,7 @@ class Calibration(val wx: DoubleArray, val wy: DoubleArray, val mean: DoubleArra
 // ---------------------------------------------------------------- snapping + dwell
 data class Target(val id: String, val x: Double, val y: Double, val w: Double, val h: Double,
                   val label: String = "", val source: String = "overlay", val risky: Boolean = false,
-                  val editable: Boolean = false) {
+                  val editable: Boolean = false, val repeat: Boolean = false) {
     val center get() = Pt(x + w / 2, y + h / 2)
     fun distance(px: Double, py: Double): Double =
         hypot(max(max(x - px, 0.0), px - (x + w)), max(max(y - py, 0.0), py - (y + h)))
@@ -353,8 +353,14 @@ class Dwell(var dwellS: Double = 1.0, private val cooldownS: Double = 0.8, priva
     // from where the last selection happened, dwell is doubled, so a screen that
     // changes under a still gaze does not chain-fire whatever appears there.
     private var selX = Double.NaN; private var selY = Double.NaN; private var fresh = true
+    /** Smart cancel (desktop docs/IMPROVEMENTS.md #1): on our own tiles, the ring restarts
+     *  when the gaze strays more than spreadPx from where it rested during this dwell.
+     *  Typing sim: false selections 1.70 -> 1.06 /min. null = off. */
+    var spreadPx: Double? = null
+    private var sx = 0.0; private var sy = 0.0; private var sn = 0
+    private var lastId = ""
 
-    fun reset() { current = null; progress = 0.0; armed = null }
+    fun reset() { current = null; progress = 0.0; armed = null; sn = 0 }
 
     /** No selection before [until] (e.g. right after calibration ends). */
     fun holdOff(until: Double) { cooldownUntil = max(cooldownUntil, until); reset() }
@@ -370,6 +376,12 @@ class Dwell(var dwellS: Double = 1.0, private val cooldownS: Double = 0.8, priva
         if (gx != null && gy != null && !fresh && !selX.isNaN() && hypot(gx - selX, gy - selY) > REFIX_PX) fresh = true
         if (armed != null && t - armedAt > confirmWindowS) armed = null
         if (t < cooldownUntil) { progress = 0.0; return null }
+        val cur = current
+        if (spreadPx != null && gx != null && gy != null && cur != null && cur.source == "overlay" &&
+            !cur.id.startsWith("zoom:")) {
+            sx += gx; sy += gy; sn++
+            if (hypot(gx - sx / sn, gy - sy / sn) > spreadPx!!) { since = t; progress = 0.0; sx = gx; sy = gy; sn = 1 }
+        }
         if (paused) {
             if (current != null && !prevT.isNaN()) { since += t - prevT; lastSeen = t }
             return null
@@ -379,10 +391,12 @@ class Dwell(var dwellS: Double = 1.0, private val cooldownS: Double = 0.8, priva
             return null
         }
         lastSeen = t
-        if (current?.id != target.id) { current = target; since = t }
-        progress = min(1.0, (t - since) / (dwellS * if (fresh) 1.0 else 2.0))
+        if (current?.id != target.id) { current = target; since = t; sn = 0 }
+        // Auto-repeat tiles (scroll strip): still on the tile that just fired = "more".
+        val need = if (target.repeat && !fresh && lastId == target.id) REPEAT_S else dwellS * if (fresh) 1.0 else 2.0
+        progress = min(1.0, (t - since) / need)
         if (progress < 1.0) return null
-        cooldownUntil = t + cooldownS; current = null; progress = 0.0
+        cooldownUntil = t + cooldownS; current = null; progress = 0.0; lastId = target.id
         if (gx != null && gy != null) { selX = gx; selY = gy; fresh = false }
         if (needsConfirm) { armed = target; armedAt = t; return "armed" to target }
         return "select" to target
@@ -395,7 +409,7 @@ class Dwell(var dwellS: Double = 1.0, private val cooldownS: Double = 0.8, priva
         return a
     }
 
-    companion object { const val REFIX_PX = 60.0 }
+    companion object { const val REFIX_PX = 60.0; const val REPEAT_S = 0.4 }
 }
 
 // ---------------------------------------------------------------- gestures

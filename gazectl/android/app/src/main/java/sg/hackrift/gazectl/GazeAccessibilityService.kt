@@ -73,7 +73,9 @@ class GazeAccessibilityService : AccessibilityService() {
     private val fx = OneEuro(0.25, 0.001); private val fy = OneEuro(0.25, 0.001)
     private val med = Median2D(5)   // outlier-rejecting median before One Euro (see gazecore Median2D)
     private lateinit var gest: Gestures
-    private val dwell = Dwell(1.6, 0.8)   // 1.6 s: round 2 live test, faster dwells fired before the user could react
+    // 1.6 s: round 2 live test, faster dwells fired before the user could react.
+    // spreadPx = 1.5 x the 60 px fixation radius, as desktop dwell_spread_k.
+    private val dwell = Dwell(1.6, 0.8).apply { spreadPx = 90.0 }
     // Calm cursor (see FixationFilter): moves only when the gaze settles; dwell runs only then.
     private val fix = FixationFilter(radius = 60.0)
     private var snapped: Target? = null
@@ -368,6 +370,12 @@ class GazeAccessibilityService : AccessibilityService() {
     }
 
     // ------------------------------------------------------------- panels
+    /** Scroll strip (desktop docs/IMPROVEMENTS.md #10): arrows repeat while looked at,
+     *  the app stays visible. Sim: 2500 px in 31.7 s instead of 66.6 s via the menu. */
+    private fun openScroll() = show(Panel("Scroll", listOf(
+        listOf(PItem("▲", repeat = true) { scroll(false) }), listOf(PItem("▼", repeat = true) { scroll(true) }),
+        listOf(PItem("Done", color = 0xFF444444.toInt()) { closePanel() })), side = (W * 0.3).toInt()))
+
     private fun show(p: Panel) { p.layout(W.toInt(), H.toInt()); overlay.panel = p; snapped = null; dwell.reset() }
     private fun closePanel() { overlay.panel = null; dwell.reset() }
     private fun global(a: Int): () -> Unit = { closePanel(); main.postDelayed({ performGlobalAction(a) }, 250) }
@@ -377,7 +385,7 @@ class GazeAccessibilityService : AccessibilityService() {
         // First page: 6 big tiles (the full menu's 15 small ones were easy to miss).
         show(Panel("Menu", listOf(
             listOf(PItem("AI: what next?", color = purple) { openAiTiles() }, PItem("Speak phrases") { openPhrases() }),
-            listOf(PItem("Back", action = global(GLOBAL_ACTION_BACK)), PItem("Scroll down") { closePanel(); scroll(true) }),
+            listOf(PItem("Back", action = global(GLOBAL_ACTION_BACK)), PItem("Scroll…") { openScroll() }),
             listOf(PItem("More…", color = 0xFF2B5A5A.toInt()) { openFullMenu() }, PItem("Close", color = grey) { closePanel() }),
         )))
     }

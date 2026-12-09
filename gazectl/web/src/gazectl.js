@@ -1,0 +1,472 @@
+// GazeCtl for web apps: eye control a user turns on or off from the page, like
+// Windows Settings > Eye control. Camera frames are processed in this tab only
+// (MediaPipe FaceLandmarker in WebAssembly) and never leave the browser.
+//
+//   import { GazeCtl } from "@gazectl/web";
+//   GazeCtl.on("state", s => ...);  await GazeCtl.enable();  GazeCtl.disable();
+//
+// Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
+// local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
+import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport } from "./core.js";
+
+const CANCELLED = new Error("cancelled");
+const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source";
+const SELECTOR = [
+  "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary",
+  "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]", "[role=option]", "[role=checkbox]",
+  "[role=switch]", "[contenteditable=true]", "[onclick]", "[tabindex]:not([tabindex='-1'])", "[data-gaze-click]",
+].join(",");
+const DEFAULTS = {
+  source: "auto",               // "auto" (desktop stream if running, else camera) | "camera" | "desktop"
+  dwell: 1.0,                   // seconds
+  wasmPath: "/gazectl/wasm",    // self-hosted @mediapipe/tasks-vision wasm folder
+  modelPath: "/gazectl/face_landmarker.task",
+  streamUrl: "ws://127.0.0.1:8766/gaze",
+  dots: 12,
+  scrollStrip: true,            // the ▲ ▼ tiles at the right edge
+};
+
+/** Every eye movement and what the web version does with it, exactly as implemented
+ *  here. Shown in the menu's Controls page and in the settings toggle. */
+export const CONTROLS = [
+  ["Look at a button or link and hold", "The ring fills (1 s), then it is clicked. A text box gets the cursor instead."],
+  ["Look at Pay, Send, Delete, Buy…", "Same, but the ring takes twice as long, so it cannot happen by accident."],
+  ["Look away before the ring is full", "Nothing is clicked; the ring starts again next time."],
+  ["Eyes jump across the screen", "The ring waits: it only fills while your eyes rest."],
+  ["Blink", "Ignored: the cursor stays where it was."],
+  ["Look at ▼ or ▲ (right edge)", "Scrolls down or up; keeps scrolling every 0.4 s while you look."],
+  ["Look at Menu (top right)", "Opens this menu: back, forward, top, bottom, slower, faster, recalibrate…"],
+  ["Look at Pause eye control", "Nothing reacts to your eyes until you look at Resume."],
+  ["Face not seen (left the camera)", "Nothing can be clicked until your face is back."],
+  ["Press Esc three times (keyboard)", "Turns eye control off at once and releases the camera."],
+];
+
+class Emitter {
+  constructor() { this.h = {}; }
+  on(e, f) { (this.h[e] ??= new Set()).add(f); return () => this.h[e].delete(f); }
+  emit(e, v) { for (const f of this.h[e] ?? []) try { f(v); } catch (err) { console.error(err); } }
+}
+
+/** Clickable, visible, not-covered elements in viewport px (from the extension's scan). */
+export function collectTargets(root = document) {
+  const out = [], vw = innerWidth, vh = innerHeight;
+  for (const el of root.querySelectorAll(SELECTOR)) {
+    if (el.closest("[data-gazectl-ui]") || el.disabled) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
+    const cx = Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), cy = Math.min(vh - 1, Math.max(0, r.top + r.height / 2));
+    const top = document.elementFromPoint(cx, cy);
+    if (top && top !== el && !el.contains(top) && !top.contains(el) && !top.closest("[data-gazectl-ui]")) continue;   // hidden under a modal
+    const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
+    out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, risky: RISKY.test(label) && label.split(/\s+/).length <= 4 });
+    if (out.length >= 400) break;
+  }
+  return out;
+}
+
+/** Nearest element that scrolls vertically under point p (ignoring our own UI). */
+function scrollerAt(p) {
+  if (!p) return null;
+  for (const top of document.elementsFromPoint(p.x, p.y)) {
+    if (top.closest("[data-gazectl-ui]")) continue;
+    for (let el = top; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4) return el;
+    }
+    return null;
+  }
+  return null;
+}
+
+class GazeCtlImpl extends Emitter {
+  constructor() {
+    super();
+    this.opts = { ...DEFAULTS };
+    this.state = "off";
+    this.source = null;
+    this.cal = null;
+    this.targets = [];
+    this.snapped = null;
+    this.escs = [];
+    this._onKey = (e) => this._key(e);
+  }
+
+  configure(o) { Object.assign(this.opts, o); return this; }
+  isEnabled() { return this.state !== "off" && this.state !== "error"; }
+  /** The user's saved choice (from the toggle); a page may call enable() on load when true. */
+  get preferred() { try { return localStorage.getItem(PREF) === "1"; } catch { return false; } }
+  get calibration() { return this.cal; }
+
+  _set(s, detail) { this.state = s; this.emit("state", { state: s, source: this.source, ...detail }); }
+
+  /** Throws when disable() (or a newer enable()) ran while we awaited: every await in the
+   *  start-up checks this, so a user who turns it off during start-up never ends up with
+   *  the camera running behind an "off" switch. */
+  _check(gen) { if (gen !== this._gen) throw CANCELLED; }
+
+  async enable(opts = {}) {
+    if (this.isEnabled()) return this.state;
+    this.configure(opts);
+    const gen = (this._gen = (this._gen || 0) + 1);
+    this._set("starting");
+    // the Esc x3 off switch works from the first moment, also while the tracker loads
+    addEventListener("keydown", this._onKey, true);
+    try {
+      let src = this.opts.source;
+      if (src === "auto") src = (await this._tryStream(700)) ? "desktop" : "camera";
+      else if (src === "desktop" && !(await this._tryStream(1500))) throw new Error("The gazectl desktop app's gaze stream is not running (turn on \"Gaze stream for web apps\" there).");
+      this._check(gen);
+      this.source = src;
+      this._ui();
+      if (src === "camera") await this._startCamera(gen);
+      this._check(gen);
+      try { localStorage.setItem(PREF, "1"); localStorage.setItem(SRC, src); } catch {}
+      this._scan = setInterval(() => { this.targets = collectTargets(); }, 500);
+      this.targets = collectTargets();
+      if (src === "camera" && !this.cal) await this.calibrate();
+      else this._set("on");
+    } catch (e) {
+      if (e === CANCELLED) { this._teardown(); return this.state; }   // disable() already reported "off"
+      this._teardown();
+      this._set("error", { error: e.message || String(e) });
+      throw e;
+    }
+    return this.state;
+  }
+
+  disable() {
+    this._gen = (this._gen || 0) + 1;
+    this._teardown();
+    try { localStorage.setItem(PREF, "0"); } catch {}
+    this._set("off");
+  }
+
+  pause() { if (this.state === "on") { this._set("paused"); this.dwell.reset(); this._draw(); } }
+  resume() { if (this.state === "paused") this._set("on"); }
+
+  // ---------------------------------------------------------- sources
+  _tryStream(timeoutMs) {
+    return new Promise((resolve) => {
+      let ws;
+      try { ws = new WebSocket(this.opts.streamUrl); } catch { return resolve(false); }
+      const done = (ok) => { clearTimeout(timer); if (!ok) { try { ws.close(); } catch {} } resolve(ok); };
+      const timer = setTimeout(() => done(false), timeoutMs);
+      ws.onerror = () => done(false);
+      ws.onmessage = (m) => {
+        let d; try { d = JSON.parse(m.data); } catch { return; }
+        if (d.type === "hello") { this.ws = ws; ws.onmessage = (mm) => this._onStream(mm); ws.onclose = () => this.isEnabled() && this._set("error", { error: "desktop gaze stream closed" }); done(true); }
+        else if (d.type === "denied") done(false);
+      };
+    });
+  }
+
+  _onStream(m) {
+    let d; try { d = JSON.parse(m.data); } catch { return; }
+    if (d.type !== "gaze") return;
+    if (d.x == null) return this._gaze(null, performance.now() / 1000, false);
+    const p = screenToViewport(d.x, d.y, window);
+    this._gaze(p, performance.now() / 1000, d.fixation);
+  }
+
+  async _startCamera(gen) {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot use the camera.");
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 }, audio: false });
+    if (gen !== this._gen) { stream.getTracks().forEach((t) => t.stop()); throw CANCELLED; }
+    this.stream = stream;
+    const v = (this.video = document.createElement("video"));
+    v.muted = true; v.playsInline = true; v.srcObject = this.stream;
+    await v.play();
+    const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
+    const fs = await FilesetResolver.forVisionTasks(this.opts.wasmPath);
+    const lm = await FaceLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: this.opts.modelPath, delegate: "GPU" },
+      runningMode: "VIDEO", numFaces: 1, outputFacialTransformationMatrixes: true,
+    });
+    if (gen !== this._gen) { lm.close(); throw CANCELLED; }
+    this.lm = lm;
+    this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(this.opts.dwell);
+    this.cal = Calibration.fromJSON(JSON.parse(localStorage.getItem(CAL) || "null"));
+    let lastT = -1;
+    const loop = () => {
+      if (!this.lm) return;
+      if (v.currentTime !== lastT && v.readyState >= 2) {
+        lastT = v.currentTime;
+        const r = this.lm.detectForVideo(v, performance.now());
+        this._frame(r);
+      }
+      this.raf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  _frame(r) {
+    const t = performance.now() / 1000;
+    const lms = r.faceLandmarks?.[0];
+    if (!lms) { this.lastFeat = null; if (this.state === "on") this.emit("gaze", null); this._gaze(null, t, false); return; }
+    const W = this.video.videoWidth, H = this.video.videoHeight;
+    const f = features(lms.map((p) => ({ x: p.x * W, y: p.y * H })), r.facialTransformationMatrixes?.[0]?.data);
+    this.lastFeat = f;
+    if (this.state === "calibrating" || !this.cal) return;
+    if (this.cal.earOpen && f.ear < this.cal.earOpen * 0.65) return;   // blink: hold the cursor
+    const p = this.cal.predict(f);
+    const m = this.med.push(p.x, p.y);
+    const c = this.fix.update(m.x, m.y, t);
+    this._gaze(c, t, this.fix.fixating);
+  }
+
+  // ---------------------------------------------------------- selection
+  _gaze(p, t, fixating) {
+    if (!this.dwell) { this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(this.opts.dwell); }
+    this.gaze = p;
+    this.emit("gaze", p && { x: p.x, y: p.y, fixation: fixating });
+    if (this.state !== "on" && this.state !== "paused") return this._draw();
+    const tiles = this.menuEl ? this.menuTargets()
+      : this.state === "paused" ? [this.resumeTarget()]
+      : [this.pauseTarget(), this.menuTarget(), ...this.scrollTargets(), ...this.targets];
+    const radius = Math.max(60, Math.min(200, this.cal?.cvPx || 100));
+    this.snapped = p ? snap(p.x, p.y, tiles, radius, this.snapped) : null;
+    // where the user was last reading (not on our tiles): the scroll arrows scroll that
+    if (p && fixating && !String(this.snapped?.id).startsWith("gz:")) this.scrollAt = { x: p.x, y: p.y };
+    const hit = this.dwell.update(t, this.snapped, p?.x, p?.y, fixating);
+    if (hit) this._select(hit);
+    this._draw();
+  }
+
+  pauseTarget() { const r = this.pauseEl.getBoundingClientRect(); return { id: "gz:pause", x: r.left, y: r.top, w: r.width, h: r.height, label: "Pause" }; }
+  menuTarget() { const r = this.menuBtn.getBoundingClientRect(); return { id: "gz:openmenu", el: this.menuBtn, x: r.left, y: r.top, w: r.width, h: r.height, label: "Menu" }; }
+  resumeTarget() { const t = this.pauseTarget(); return { ...t, id: "gz:resume", label: "Resume" }; }
+  /** The scroll strip (desktop IMPROVEMENTS #10): repeat=true, so keeping the eyes on an
+   *  arrow scrolls again every 0.4 s - 2500 px took 31.7 s instead of 66.6 s via a menu. */
+  scrollTargets() {
+    if (this.stripEl.hidden) return [];
+    return [["gz:up", this.upEl, "Scroll up"], ["gz:down", this.downEl, "Scroll down"]].map(([id, el, label]) => {
+      const r = el.getBoundingClientRect();
+      return { id, el, x: r.left, y: r.top, w: r.width, h: r.height, label, repeat: true };
+    });
+  }
+
+  /** Scroll the scrollable area under the last reading point (a chat list, a panel), else
+   *  the page, by 40% of its height. */
+  scroll(dir) {
+    const box = scrollerAt(this.scrollAt) ?? document.scrollingElement;
+    const h = box === document.scrollingElement ? innerHeight : box.clientHeight;
+    box.scrollBy({ top: dir * Math.round(h * 0.4), behavior: "smooth" });
+    this.emit("scroll", { dir, element: box });
+  }
+
+  _select(t) {
+    if (t.id === "gz:pause") return this.pause();
+    if (t.id === "gz:resume") return this.resume();
+    if (t.id === "gz:up" || t.id === "gz:down") return this.scroll(t.id === "gz:up" ? -1 : 1);
+    if (t.id === "gz:openmenu") return this.openMenu();
+    if (String(t.id).startsWith("gz:menu:")) return this._menuPick(+t.id.slice(8));
+    const el = t.el;
+    this.emit("select", { element: el, label: t.label });
+    el.focus?.({ preventScroll: true });
+    const editable = el.matches("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true], select");
+    if (!editable) el.click();
+  }
+
+  // ---------------------------------------------------------- menu
+  /** Everything else a mouse or keyboard would do, as big gaze tiles. */
+  menuItems() {
+    const se = document.scrollingElement;
+    return [
+      ["Back", () => history.back()],
+      ["Forward", () => history.forward()],
+      ["Top of page", () => se.scrollTo({ top: 0, behavior: "smooth" })],
+      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: "smooth" })],
+      [this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
+      [`Slower (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(+0.3)],
+      [`Faster (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(-0.3)],
+      ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
+      ["Controls", () => this.openMenu("controls"), false, true],
+      ["Pause eye control", () => this.pause()],
+      ["Turn eye control off", () => this.disable()],
+      ["Close menu", () => {}],
+    ].filter((i) => !i[2]).map(([label, run, , keep]) => ({ label, run, keep }));
+  }
+
+  _setDwell(d) {
+    const v = Math.min(3, Math.max(0.5, Math.round(((this.dwell?.dwellS ?? 1) + d) * 10) / 10));
+    if (this.dwell) this.dwell.dwellS = v;
+    this.opts.dwell = v;
+    try { localStorage.setItem("gazectl.dwell", String(v)); } catch {}
+  }
+
+  /** page: "main" (the tiles) or "controls" (what each eye movement does). */
+  openMenu(page = "main") {
+    if (!this.ui || (this.state !== "on" && this.state !== "paused")) return;
+    if (this.state === "paused") this.resume();
+    this.closeMenu();
+    const m = (this.menuEl = document.createElement("div"));
+    m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", page === "controls" ? "Eye control: controls" : "Eye control menu");
+    if (page === "controls") {
+      m.innerHTML = `<h2>What your eyes can do</h2><table>${CONTROLS.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
+        <div class="gz-tiles gz-row"><button type="button" data-i="0">Back to menu</button><button type="button" data-i="1">Close</button></div>`;
+      this.menu = [{ label: "Back to menu", run: () => this.openMenu("main"), keep: true }, { label: "Close", run: () => {} }];
+    } else {
+      this.menu = this.menuItems();
+      m.innerHTML = `<h2>Menu</h2><div class="gz-tiles">${this.menu.map((it, i) => `<button type="button" data-i="${i}">${it.label}</button>`).join("")}</div>`;
+    }
+    m.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => this._menuPick(+b.dataset.i)));
+    this.ui.append(m);
+    this.menuPage = page;
+    this.snapped = null; this.dwell?.reset();
+    this.emit("menu", { open: true, page });
+  }
+
+  closeMenu() {
+    if (!this.menuEl) return;
+    this.menuEl.remove(); this.menuEl = null; this.menu = null;
+    this.emit("menu", { open: false });
+  }
+
+  _menuPick(i) {
+    const it = this.menu?.[i];
+    if (!it) return;
+    if (!it.keep) this.closeMenu();
+    it.run();
+  }
+
+  menuTargets() {
+    return [...this.menuEl.querySelectorAll("button[data-i]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: "gz:menu:" + el.dataset.i, el, x: r.left, y: r.top, w: r.width, h: r.height, label: el.textContent };
+    });
+  }
+
+  // ---------------------------------------------------------- calibration
+  /** Dots across the page; look at each until it shrinks. Saved per browser. */
+  async calibrate() {
+    if (this.source !== "camera") {   // the desktop app owns calibration in desktop mode
+      this.ws?.send(JSON.stringify({ command: "calibrate" }));
+      return;
+    }
+    this._set("calibrating");
+    const layer = document.createElement("div");
+    layer.dataset.gazectlUi = "";
+    layer.style.cssText = "position:fixed;inset:0;z-index:2147483646;background:rgba(10,12,20,.92);color:#fff;font:600 22px system-ui;display:flex;align-items:center;justify-content:center;text-align:center";
+    layer.innerHTML = '<p style="max-width:28em">Look at each dot until it disappears.<br><small style="font-weight:400">Keep your head still and comfortable. Esc three times turns eye control off.</small></p>';
+    const dot = document.createElement("div");
+    dot.style.cssText = "position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ffd400;box-shadow:0 0 0 6px rgba(255,212,0,.35);transition:transform .9s ease-in";
+    layer.append(dot); document.body.append(layer);
+    this.calLayer = layer;
+    const cols = this.opts.dots >= 12 ? 4 : 3, rows = 3;
+    const pts = grid(innerWidth, innerHeight, cols, rows);
+    const samples = [];
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(1500);
+    layer.querySelector("p").style.opacity = "0.25";
+    for (const p of pts) {
+      if (this.state !== "calibrating") return;
+      dot.style.transition = "none"; dot.style.transform = "scale(1)";
+      dot.style.left = p.x + "px"; dot.style.top = p.y + "px";
+      await wait(500);                        // eyes travel and settle: not sampled
+      dot.style.transition = "transform .9s ease-in"; dot.style.transform = "scale(.3)";
+      const t0 = performance.now();
+      while (performance.now() - t0 < 900) {
+        if (this.lastFeat) samples.push({ f: this.lastFeat, x: p.x, y: p.y });
+        await wait(33);
+      }
+    }
+    layer.remove(); this.calLayer = null;
+    if (this.state !== "calibrating") return;
+    try {
+      this.cal = Calibration.fit(samples);
+      localStorage.setItem(CAL, JSON.stringify(this.cal));
+      this._set("on", { accuracyPx: Math.round(this.cal.cvPx) });
+    } catch (e) {
+      this._set("error", { error: e.message });
+    }
+  }
+
+  forgetCalibration() { this.cal = null; try { localStorage.removeItem(CAL); } catch {} }
+
+  // ---------------------------------------------------------- UI
+  _ui() {
+    const ui = (this.ui = document.createElement("div"));
+    ui.dataset.gazectlUi = "";
+    ui.innerHTML = `
+      <div class="gz-cursor" aria-hidden="true"></div>
+      <button class="gz-pause" type="button">Pause eye control</button>
+      <button class="gz-menubtn" type="button" aria-haspopup="dialog">☰ Menu</button>
+      <div class="gz-strip"><button class="gz-up" type="button" aria-label="Scroll up">▲</button><button class="gz-down" type="button" aria-label="Scroll down">▼</button></div>
+      <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
+      <style>
+        [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
+          background:conic-gradient(#00e676 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
+        [data-gazectl-ui] .gz-pause{position:fixed;top:12px;right:12px;z-index:2147483645;min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
+          background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-pause.gz-paused{background:#7a4a00}
+        [data-gazectl-ui] .gz-pause:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
+        [data-gazectl-ui] .gz-menubtn{position:fixed;top:12px;right:212px;z-index:2147483645;min-width:150px;min-height:96px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-menu{position:fixed;inset:0;z-index:2147483646;background:rgba(8,12,24,.95);color:#fff;font:18px/1.4 system-ui;padding:24px 32px;overflow:auto}
+        [data-gazectl-ui] .gz-menu h2{margin:0 0 16px;font-size:30px}
+        [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+        [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
+        [data-gazectl-ui] .gz-menu table{border-collapse:collapse;width:100%;font-size:20px}
+        [data-gazectl-ui] .gz-menu th,[data-gazectl-ui] .gz-menu td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #fff3}
+        [data-gazectl-ui] .gz-menu th{width:38%;color:#ffd400}
+        [data-gazectl-ui] .gz-strip{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:2147483645;display:flex;flex-direction:column;gap:18px}
+        [data-gazectl-ui] .gz-strip[hidden]{display:none}
+        [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-strip button:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
+        .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
+      </style>`;
+    document.body.append(ui);
+    this.cursor = ui.querySelector(".gz-cursor");
+    this.pauseEl = ui.querySelector(".gz-pause");
+    this.live = ui.querySelector(".gz-live");
+    this.pauseEl.onclick = () => (this.state === "paused" ? this.resume() : this.pause());
+    this.menuBtn = ui.querySelector(".gz-menubtn");
+    this.menuBtn.onclick = () => this.openMenu();
+    this.stripEl = ui.querySelector(".gz-strip");
+    this.upEl = ui.querySelector(".gz-up"); this.downEl = ui.querySelector(".gz-down");
+    this.upEl.onclick = () => this.scroll(-1); this.downEl.onclick = () => this.scroll(1);
+    // option scrollStrip: false hides it for pages that never scroll
+    this.stripEl.hidden = this.opts.scrollStrip === false;
+    this._offState = this.on("state", ({ state }) => {
+      if (!this.pauseEl) return;
+      this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
+      this.menuBtn.hidden = state === "paused";
+      if (state !== "on") this.closeMenu();
+      this.pauseEl.textContent = state === "paused" ? "Resume eye control" : "Pause eye control";
+      this.pauseEl.classList.toggle("gz-paused", state === "paused");
+      this.live.textContent = { on: "Eye control on", paused: "Eye control paused", calibrating: "Calibrating" }[state] ?? "";
+    });
+  }
+
+  _draw() {
+    if (!this.cursor) return;
+    const p = this.gaze;
+    this.cursor.style.display = p && (this.state === "on" || this.state === "paused") ? "block" : "none";
+    if (p) this.cursor.style.transform = `translate(${p.x}px,${p.y}px)`;
+    this.cursor.style.setProperty("--p", this.dwell?.progress ?? 0);
+    const hot = this.snapped?.el ?? (this.snapped ? this.pauseEl : null);   // scroll tiles carry their el
+    if (hot !== this.hotEl) { this.hotEl?.classList.remove("gz-hot"); hot?.classList.add("gz-hot"); this.hotEl = hot; }
+  }
+
+  _key(e) {
+    if (e.key !== "Escape") return;
+    const now = performance.now();
+    this.escs = [...this.escs.filter((t) => now - t < 1500), now];
+    if (this.escs.length >= 3) { this.escs = []; this.disable(); }   // a carer's always-works off switch
+  }
+
+  _teardown() {
+    cancelAnimationFrame(this.raf); clearInterval(this._scan);
+    removeEventListener("keydown", this._onKey, true);
+    this.lm?.close?.(); this.lm = null;
+    this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
+    try { this.ws?.close(); } catch {} this.ws = null;
+    this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
+    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
+    this.menuEl = null; this.menu = null;
+    this.calLayer?.remove(); this.calLayer = null;
+    this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;
+  }
+}
+
+export const GazeCtl = new GazeCtlImpl();

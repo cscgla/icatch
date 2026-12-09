@@ -12,5 +12,6 @@ foreach ($f in "..\LICENSE", "..\THIRD_PARTY_NOTICES.md", "..\README.md") { if (
 if ($LASTEXITCODE -ne 0) { throw "selftest failed" }
 $ver = (& $py -c "import gazectl; print(getattr(gazectl, '__version__', '0.0.0'))").Trim()
 Compress-Archive -Force dist\gazectl "dist\gazectl-$ver-portable.zip"
-$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+# ISCC env var: an Inno Setup installed somewhere else (per-user, CI cache).
+$iscc = if ($env:ISCC) { $env:ISCC } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
 if (Test-Path $iscc) { & $iscc "/DAppVersion=$ver" packaging\gazectl.iss } else { Write-Host "Inno Setup 6 not found: skipped setup.exe (the portable zip works without installing)" }

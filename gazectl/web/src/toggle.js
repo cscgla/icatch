@@ -1,0 +1,105 @@
+// <gazectl-toggle>: the on/off control a web app puts in its settings, modelled on
+// Windows Settings > Accessibility > Eye control: one switch, a plain explanation of
+// what turning it on does (camera, stays on this device), a status line, and the
+// ways back out. Operable by mouse, keyboard and - once on - by gaze itself.
+import { GazeCtl, CONTROLS } from "./gazectl.js";
+
+const STATUS = {
+  off: "Off",
+  starting: "Starting… allow the camera when the browser asks",
+  calibrating: "Calibrating: look at each dot",
+  on: "On: look at a button to select it",
+  paused: "Paused: look at Resume to continue",
+  error: "Could not start",
+};
+
+// Server-side rendering (Next.js) evaluates this module where HTMLElement does not
+// exist; the element is only defined in the browser (customElements check below).
+const Base = typeof HTMLElement === "undefined" ? class {} : HTMLElement;
+
+export class GazeCtlToggle extends Base {
+  static get observedAttributes() { return ["source", "dwell"]; }
+
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host{display:block;font:16px/1.45 system-ui,sans-serif;color:inherit;max-width:40em}
+        .row{display:flex;align-items:center;gap:14px}
+        .sw{position:relative;width:64px;height:34px;flex:none;border-radius:17px;border:2px solid currentColor;background:transparent;cursor:pointer;padding:0}
+        .sw::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:currentColor;transition:left .15s}
+        .sw[aria-checked=true]{background:#0b5cd5;border-color:#0b5cd5;color:#fff}
+        .sw[aria-checked=true]::after{left:34px}
+        .sw:focus-visible{outline:3px solid #ffbf00;outline-offset:3px}
+        .sw[disabled]{opacity:.5;cursor:progress}
+        label{font-weight:650;font-size:1.1em;cursor:pointer}
+        .st{font-size:.95em;opacity:.85}
+        .st.err{color:#c62828;opacity:1}
+        details{margin-top:10px} summary{cursor:pointer}
+        .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+        .acts button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+        select{font:inherit;padding:6px}
+        table{border-collapse:collapse;margin-top:6px} th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid #8884} th{font-weight:600;width:42%}
+      </style>
+      <div class="row">
+        <button class="sw" id="sw" role="switch" aria-checked="false" aria-labelledby="lbl" aria-describedby="st help"></button>
+        <div><label id="lbl" for="sw">Eye control</label><div class="st" id="st" role="status" aria-live="polite">Off</div></div>
+      </div>
+      <p id="help">Use your eyes to select buttons and links on this site: look at one and hold your gaze until the ring fills.
+      Turning this on uses your camera. Video is processed <b>only on this device</b> and is never sent anywhere.
+      To turn it off: this switch, the <b>Pause eye control</b> tile, or press <kbd>Esc</kbd> three times.</p>
+      <div class="acts" id="acts" hidden><button id="recal" type="button">Recalibrate</button><button id="menu" type="button">Open menu</button></div>
+      <details id="controls"><summary>Controls: what your eyes can do</summary>
+        <table>${CONTROLS.map(([a, b]) => `<tr><th scope="row">${a}</th><td>${b}</td></tr>`).join("")}</table></details>
+      <details><summary>Options</summary>
+        <p><label for="src" style="font-weight:400;font-size:1em">Eye tracker:</label>
+        <select id="src">
+          <option value="auto">Automatic (gazectl desktop app if running, else this camera)</option>
+          <option value="camera">This browser and camera</option>
+          <option value="desktop">gazectl desktop app</option>
+        </select></p>
+        <p><label for="dw" style="font-weight:400;font-size:1em">Dwell time:</label>
+        <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> seconds</p>
+      </details>`;
+    const $ = (id) => root.getElementById(id);
+    this.sw = $("sw"); this.st = $("st"); this.acts = $("acts");
+    try {
+      $("src").value = localStorage.getItem("gazectl.source.choice") || this.getAttribute("source") || "auto";
+      $("dw").value = localStorage.getItem("gazectl.dwell") || this.getAttribute("dwell") || "1.0";
+    } catch {}
+    $("src").onchange = (e) => { try { localStorage.setItem("gazectl.source.choice", e.target.value); } catch {} };
+    $("dw").onchange = (e) => { try { localStorage.setItem("gazectl.dwell", e.target.value); } catch {} if (GazeCtl.dwell) GazeCtl.dwell.dwellS = +e.target.value; };
+    $("recal").onclick = () => GazeCtl.calibrate();
+    $("menu").onclick = () => GazeCtl.openMenu();
+    this.sw.onclick = () => this.toggle();
+    this._off = GazeCtl.on("state", (s) => this._render(s));
+    this._render({ state: GazeCtl.state });
+    // Restore the user's choice: a page reload must not silently switch eye control off
+    // for someone who depends on it (the camera prompt is remembered by the browser).
+    this._src = $("src"); this._dw = $("dw");
+    if (this.hasAttribute("restore") && GazeCtl.preferred && !GazeCtl.isEnabled()) this.toggle();
+  }
+
+  disconnectedCallback() { this._off?.(); }
+
+  async toggle() {
+    if (GazeCtl.isEnabled()) return GazeCtl.disable();
+    try {
+      await GazeCtl.enable({ source: this._src?.value || "auto", dwell: +(this._dw?.value || 1) });
+    } catch { /* shown via the state event */ }
+  }
+
+  _render({ state, error, source }) {
+    if (!this.sw) return;
+    const on = state !== "off" && state !== "error";
+    this.sw.setAttribute("aria-checked", String(on));
+    this.sw.disabled = state === "starting";
+    this.st.textContent = state === "error" ? `${STATUS.error}: ${error}` : STATUS[state] + (on && source === "desktop" ? " (desktop app)" : "");
+    this.st.classList.toggle("err", state === "error");
+    this.acts.hidden = !(state === "on" || state === "paused");
+    this.dispatchEvent(new CustomEvent("change", { detail: { state, enabled: on } }));
+  }
+}
+
+if (typeof customElements !== "undefined" && !customElements.get("gazectl-toggle")) customElements.define("gazectl-toggle", GazeCtlToggle);

@@ -27,6 +27,7 @@ from tools.select_sim import FPS, H, W, Gaze, make_controller, session_models  #
 
 
 SETS: dict = {}   # --set name=value: Settings overrides, to compare variants
+SETTLE_S = float(os.environ.get("SETTLE_S", 0.5))   # wander between links; 12 = idle long enough for idle_fps
 SIZE = 18.0   # target height in px; --size: 18 = text links, 40-120 = app buttons / toolbar tiles
 
 
@@ -63,6 +64,8 @@ def run(model: str, n: int, seed: int) -> dict:
         c.gest.mode = Mode.AWAKE
         for k, v in SETS.items():
             setattr(c.S, k, type(getattr(c.S, k))(v))
+        k = c.S.dwell_spread_k   # read at construction: re-apply an override
+        c.dwell.spread_px = k * 60.0 if k else None
         c.say = lambda *a, **k: None
         links = page(rng)
         c.bridge.targets = lambda links=links: links
@@ -82,15 +85,18 @@ def run(model: str, n: int, seed: int) -> dict:
             want = links[rng.integers(len(links))]
             c.close_panel(); clicked.clear(); last_lay.clear()
             # settle between trials: the cursor wanders off for a moment
-            gaze.aim((rng.uniform(0, W), rng.uniform(0, H)))
-            for _ in range(int(0.5 * FPS)):
-                clock[0] += 1 / FPS
+            p = (rng.uniform(0, W), rng.uniform(0, H))
+            # a long pause = looking away from the screen (desk, room), so nothing is clicked
+            gaze.aim(p if SETTLE_S <= 1 else (W / 2, 1.3 * H))
+            t_settle = clock[0]
+            while clock[0] - t_settle < SETTLE_S:
+                clock[0] += 1 / (c.tracker.fps or FPS)
                 c.on_sample(GazeFeatures(clock[0], *rng.normal(0, 0.01, 2), 0, 0, 0.5, 0.5, 0.3))
             c.close_panel(); c.dwell.reset(); clicked.clear(); last_lay.clear()
             goal = np.array(want.center, float); aim = goal.copy(); gaze.aim(aim)
             start = last_fix = clock[0]; shown = "?"; cur = want
             while not clicked and clock[0] - start < 15.0:
-                clock[0] += 1 / FPS
+                clock[0] += 1 / (c.tracker.fps or FPS)
                 blink = (clock[0] % 4.0) < 0.15
                 c.on_sample(GazeFeatures(clock[0], *rng.normal(0, 0.01, 2), 0, 0, 0.5, 0.5, 0.05 if blink else 0.3))
                 panel = c.overlay.panel

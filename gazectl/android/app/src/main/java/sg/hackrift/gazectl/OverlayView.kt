@@ -12,9 +12,11 @@ import android.view.View
 import sg.hackrift.gazecore.Pt
 import sg.hackrift.gazecore.Target
 
-class PItem(val label: String, val risky: Boolean = false, val color: Int = 0xFF2B3A55.toInt(), val action: () -> Unit)
+class PItem(val label: String, val risky: Boolean = false, val color: Int = 0xFF2B3A55.toInt(),
+            val repeat: Boolean = false, val action: () -> Unit)
 
-class Panel(val title: String, val rows: List<List<PItem>>) {
+/** side > 0: a strip that wide at the right edge, so the page stays visible (scroll strip). */
+class Panel(val title: String, val rows: List<List<PItem>>, val side: Int = 0) {
     val targets = mutableListOf<Target>()
     val items = mutableMapOf<String, PItem>()
 
@@ -23,11 +25,13 @@ class Panel(val title: String, val rows: List<List<PItem>>) {
         targets.clear(); items.clear()
         val gap = 16.0
         val rh = (h - top - gap) / rows.size
+        val x0 = if (side > 0) (w - side).toDouble() else 0.0
         rows.forEachIndexed { r, row ->
-            val cw = (w - gap) / row.size
+            val cw = ((if (side > 0) side else w) - gap) / row.size
             row.forEachIndexed { c, it ->
                 val id = "panel:$r:$c"
-                targets += Target(id, c * cw + gap, top + r * rh + gap, cw - gap, rh - gap, it.label, "overlay", it.risky)
+                targets += Target(id, x0 + c * cw + gap, top + r * rh + gap, cw - gap, rh - gap, it.label, "overlay", it.risky,
+                    repeat = it.repeat)
                 items[id] = it
             }
         }
@@ -84,8 +88,12 @@ class OverlayView(ctx: Context) : View(ctx) {
             return
         }
         panel?.let { pnl ->
-            c.drawColor(Color.argb(240, 8, 12, 24))
-            label(c, pnl.title, RectF(20f, 80f, W - 20f, 190f), 60f)
+            if (pnl.side > 0) {
+                fill.color = Color.argb(240, 8, 12, 24); c.drawRect(W - pnl.side, 0f, W, H, fill)
+            } else {
+                c.drawColor(Color.argb(240, 8, 12, 24))
+                label(c, pnl.title, RectF(20f, 80f, W - 20f, 190f), 60f)
+            }
             for (t in pnl.targets) {
                 val it = pnl.items[t.id]!!
                 val hot = snapped?.id == t.id

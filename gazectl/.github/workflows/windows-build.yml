@@ -5,6 +5,9 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+# The release step creates the release for the tag: the default token is read-only.
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest

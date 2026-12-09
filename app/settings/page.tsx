@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Notch from "../emulator/notch";
 import Link from "next/link";
 import GazeRing from "../../components/gaze-ring";
+import { GazeCtlToggle } from "@gazectl/web/react";
 
 type HoldTime = "short" | "normal" | "long";
 type ButtonSize = "normal" | "large";
@@ -39,17 +40,10 @@ function SettingsApp({ onExit }: { onExit: () => void }) {
 
         {/* Eye tracking + Calibration */}
         <div className="overflow-hidden rounded-2xl border border-[#C9D3EA] bg-white">
-          <div className="flex items-center justify-between gap-3 border-b border-[#EAF0FF] p-4">
-            <div>
-              <p className="text-base font-bold">Eye tracking</p>
-              <p className="text-sm text-[#4B5563]">On</p>
-            </div>
-            <button
-              type="button"
-              className="rounded-xl border border-[#1F4FD8] px-6 py-3 text-sm font-bold text-[#1F4FD8] hover:bg-[#EAF0FF]"
-            >
-              Pause
-            </button>
+          {/* The real switch (gazectl/web): camera eye control for this site, like Windows
+              Settings > Eye control. Video stays in the browser; Esc x3 or the Pause tile turn it off. */}
+          <div className="border-b border-[#EAF0FF] p-4">
+            <GazeCtlToggle restore />
           </div>
           <div className="flex items-center justify-between gap-3 p-4">
             <div>

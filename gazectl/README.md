@@ -54,6 +54,15 @@ The full guide, covering every control, the keyboard, settings, carer alerts and
 troubleshooting, is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 How it compares with Windows Eye Control and iOS Eye Tracking, honestly: [docs/COMPARISON.md](docs/COMPARISON.md).
 
+The latest round of 20 candidate improvements, each measured offline and kept only if it measured better (8 kept, 12 dropped with their numbers), is in [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md). New in it: a scroll strip with auto-repeat, reading mode, a high-contrast / large-text theme, spoken selections, a caregiver settings window with a usage export, a low-light tip, and automatic recovery from camera errors and damaged settings.
+
+## Eye control inside your web app
+
+[`web/`](web/README.md) (`@gazectl/web`) adds an **Eye control** switch to any website,
+like the one in Windows settings: the user turns it on, allows the camera, calibrates
+once, and selects buttons and links by looking at them. Tracking runs in the browser;
+or, if the desktop app is running with its local gaze stream on, the page uses that.
+
 ## How accurate is it?
 
 Webcam eye tracking is far less precise than a dedicated eye tracker. The numbers below are

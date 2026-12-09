@@ -120,6 +120,17 @@ yesterday tonight weekend money pay card shop buy send message email text news
 game movie radio volume louder quieter switch charge charger battery""".split()
 
 
+# Characters typed before whole remembered phrases are offered. 0 (from the first look)
+# was mixed in tools/select_sim.py: +6% wpm on new sentences, -11% on repeated ones,
+# because two phrase tiles at an empty keyboard push out word predictions.
+MIN_PHRASE_PREFIX = 2
+# Weight of each earlier use of a word (USER_W) and word pair (USER_BIGRAM_W). Was
+# 2.0 / 5.0: a handful of sent messages then outranked the built-in words and made new
+# sentences SLOWER than with no learning at all (3.24 vs 4.39 wpm). At 0.3 / 2.0 new
+# sentences type at 4.39 wpm and repeated ones at 6.78 (was 4.37); docs/IMPROVEMENTS.md #5.
+USER_W, USER_BIGRAM_W = 0.3, 2.0
+
+
 class Predictor:
     def __init__(self) -> None:
         self.path = data_dir() / "words.json"
@@ -148,9 +159,9 @@ class Predictor:
         for w, s in self.base.items():
             scores[w] += s
         for w, c in self.user.items():
-            scores[w] += 2.0 * c          # personal words dominate quickly
+            scores[w] += USER_W * c          # personal words dominate quickly
         for w, c in self.bigram.get(prev, {}).items():
-            scores[w] += 5.0 * c          # and what usually follows the previous word, even more
+            scores[w] += USER_BIGRAM_W * c          # and what usually follows the previous word, even more
         pb = self.prior_bigram.get(prev, {})
         tot = sum(pb.values())
         for w, c in pb.items():
@@ -177,9 +188,9 @@ class Predictor:
         for w, s in self.base.items():
             scores[w] += s
         for w, c in self.user.items():
-            scores[w] += 2.0 * c
+            scores[w] += USER_W * c
         for w, c in self.bigram.get(prev, {}).items():
-            scores[w] += 5.0 * c
+            scores[w] += USER_BIGRAM_W * c
         pb = self.prior_bigram.get(prev, {})
         tot = sum(pb.values())
         for w, c in pb.items():
@@ -194,7 +205,7 @@ class Predictor:
         with their eyes repeat themselves a lot ("Can you turn me over please"), and one
         look at a whole phrase replaces 20-30 letter dwells."""
         pre = text.strip().lower()
-        if len(pre) < 2:
+        if len(pre) < MIN_PHRASE_PREFIX:
             return []
         hits = [p for p, _ in self.phrases.most_common() if p.lower().startswith(pre) and p.lower() != pre]
         return hits[:n]

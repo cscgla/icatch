@@ -53,8 +53,10 @@ import {
   type TrackingState,
 } from "../types";
 
-/** gazectl's only WebSocket server in v0.5.0 (config.Settings.bridge_port). */
-const DEFAULT_URL = "ws://127.0.0.1:8765";
+/** gazectl >= 0.6.0: the local gaze stream (desktop/gazectl/gazestream.py), which speaks
+ *  the v1 format above. Off by default in gazectl: "gaze_stream": true in its settings.json;
+ *  http://localhost:* pages are allowed, other origins go in "gaze_stream_origins". */
+const DEFAULT_URL = "ws://127.0.0.1:8766/gaze";
 const PROTOCOL_VERSION = 1;
 const PING_MS = 20_000;
 const CALIBRATION_ACK_MS = 5_000;
