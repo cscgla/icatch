@@ -34,7 +34,7 @@ export default function GazeDebugPanel() {
   const fmt = (n: number | null) => (n === null ? "–" : n.toFixed(0));
 
   return (
-    <div className="fixed bottom-3 left-3 z-[1000] w-72 rounded-lg bg-black/85 p-3 font-mono text-[11px] leading-relaxed text-green-300 shadow-xl">
+    <div className="fixed bottom-3 right-3 z-[1001] w-72 rounded-lg bg-black/85 p-3 font-mono text-[11px] leading-relaxed text-green-300 shadow-xl">
       <div className="mb-1 font-bold text-white">gaze debug · {gazeConfig.provider}</div>
       <div>mode: {gaze.mode}</div>
       <div>

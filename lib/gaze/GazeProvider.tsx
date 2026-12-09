@@ -16,7 +16,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { createGazeProvider } from "./adapters";
+import { createGazeProvider, providerInfo } from "./adapters";
 import { precheckCamera } from "./camera";
 import { gazeConfig } from "./config";
 import { Emitter } from "./emitter";
@@ -62,6 +62,8 @@ export interface GazeContextValue {
   calibration: CalibrationState;
   /** Name of the configured gaze service, for UI text. */
   providerLabel: string;
+  /** Whether the configured service uses this computer's webcam (UI text). */
+  providerUsesWebcam: boolean;
 
   /** Opt in: pre-check the camera, connect, and switch to gaze (or fall back to the mouse). */
   enableGaze(): Promise<void>;
@@ -87,7 +89,7 @@ export function useGaze(): GazeContextValue | null {
   return useContext(GazeContext);
 }
 
-const PROVIDER_LABEL = gazeConfig.provider === "sim" ? "simulated gaze" : "gazectl";
+const PROVIDER_LABEL = providerInfo.label;
 
 function noticeFor(f: GazeFailure): GazeNotice {
   const svc = PROVIDER_LABEL;
@@ -258,6 +260,12 @@ export function GazeProvider({ children }: { children: React.ReactNode }) {
     setCalibration((c) => (c.phase === "starting" || c.phase === "running" ? c : { ...IDLE_CALIBRATION, finishedAt: c.finishedAt }));
   }, []);
 
+  // Stable identities: pointer/dwell subscribers must not resubscribe on every status change.
+  const subscribeSample = useCallback((cb: (s: GazeSample) => void) => samplesRef.current.on(cb), []);
+  const getLatestSample = useCallback(() => latestRef.current, []);
+  const reportSelection = useCallback((x: number, y: number) => providerRef.current?.reportSelection?.(x, y), []);
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
   // Leaving /emulator (unmount) closes everything.
   useEffect(
     () => () => {
@@ -274,18 +282,33 @@ export function GazeProvider({ children }: { children: React.ReactNode }) {
       notice,
       calibration,
       providerLabel: PROVIDER_LABEL,
+      providerUsesWebcam: providerInfo.usesWebcam,
       enableGaze,
       chooseMouse: goMouse,
       disableGaze: goMouse,
-      dismissNotice: () => setNotice(null),
+      dismissNotice,
       startCalibration,
       cancelCalibration,
       closeCalibration,
-      subscribeSample: (cb) => samplesRef.current.on(cb),
-      getLatestSample: () => latestRef.current,
-      reportSelection: (x, y) => providerRef.current?.reportSelection?.(x, y),
+      subscribeSample,
+      getLatestSample,
+      reportSelection,
     }),
-    [mode, status, notice, calibration, enableGaze, goMouse, startCalibration, cancelCalibration, closeCalibration],
+    [
+      mode,
+      status,
+      notice,
+      calibration,
+      enableGaze,
+      goMouse,
+      dismissNotice,
+      startCalibration,
+      cancelCalibration,
+      closeCalibration,
+      subscribeSample,
+      getLatestSample,
+      reportSelection,
+    ],
   );
 
   return <GazeContext.Provider value={value}>{children}</GazeContext.Provider>;

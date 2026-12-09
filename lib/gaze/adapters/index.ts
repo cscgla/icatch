@@ -10,3 +10,9 @@ export function createGazeProvider(): GazeProvider {
   }
   return createGazectlProvider({ url: gazeConfig.serviceUrl, handshakeMs: gazeConfig.handshakeMs });
 }
+
+/** Static facts about the configured provider, usable before connecting (UI text). */
+export const providerInfo: { label: string; usesWebcam: boolean } =
+  gazeConfig.provider === "sim"
+    ? { label: "simulated gaze", usesWebcam: false }
+    : { label: "gazectl", usesWebcam: true };

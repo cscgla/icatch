@@ -8,7 +8,11 @@ import PayNowFlow from "../../components/payNowFlow";
 import SocialMediaApp from "../../components/socialMediaApp";
 import SettingsApp from "@/components/settings";
 import GazeDebugPanel from "@/components/gaze/GazeDebugPanel";
+import GazeNotice from "@/components/gaze/GazeNotice";
+import GazeOptInModal from "@/components/gaze/GazeOptInModal";
+import PhoneGazeLayer from "@/components/gaze/PhoneGazeLayer";
 import { GazeProvider } from "@/lib/gaze/GazeProvider";
+import { PointerContext, usePointerSource } from "@/lib/gaze/usePointerSource";
 
 type AppId = "forms" | "uogBank" | "socialMedia" | "settings";
 
@@ -293,6 +297,8 @@ export default function EmulatorPage() {
   return (
     <GazeProvider>
       <Emulator />
+      <GazeOptInModal />
+      <GazeNotice />
       <GazeDebugPanel />
     </GazeProvider>
   );
@@ -301,31 +307,41 @@ export default function EmulatorPage() {
 function Emulator() {
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
+  // The phone frame is the gaze boundary: gaze only ever acts inside its screen.
+  const phoneRef = useRef<HTMLDivElement>(null);
+  const pointer = usePointerSource(phoneRef);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
-      {/* Phone frame */}
-      <div className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl">
-        {openApp === "forms" ? (
-          <div className="h-full w-full bg-white">
-            <FormApp onExit={() => setOpenApp(null)} />
-          </div>
-        ) : openApp === "uogBank" ? (
-          <div className="h-full w-full bg-white">
-            <PayNowFlow onExit={() => setOpenApp(null)} />
-          </div>
-        ) : openApp === "socialMedia" ? (
-          <div className="h-full w-full bg-white">
-            <SocialMediaApp onExit={() => setOpenApp(null)} />
-          </div>
-        ) : openApp === "settings" ? (
-          <div className="h-full w-full bg-white">
-            <SettingsApp onExit={() => setOpenApp(null)} />
-          </div>
-        ) : (
-          <HomeScreen onOpen={setOpenApp} />
-        )}
-      </div>
+      <PointerContext.Provider value={pointer}>
+        {/* Phone frame */}
+        <div
+          ref={phoneRef}
+          data-phone-screen
+          className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl"
+        >
+          {openApp === "forms" ? (
+            <div className="h-full w-full bg-white">
+              <FormApp onExit={() => setOpenApp(null)} />
+            </div>
+          ) : openApp === "uogBank" ? (
+            <div className="h-full w-full bg-white">
+              <PayNowFlow onExit={() => setOpenApp(null)} />
+            </div>
+          ) : openApp === "socialMedia" ? (
+            <div className="h-full w-full bg-white">
+              <SocialMediaApp onExit={() => setOpenApp(null)} />
+            </div>
+          ) : openApp === "settings" ? (
+            <div className="h-full w-full bg-white">
+              <SettingsApp onExit={() => setOpenApp(null)} />
+            </div>
+          ) : (
+            <HomeScreen onOpen={setOpenApp} />
+          )}
+          <PhoneGazeLayer />
+        </div>
+      </PointerContext.Provider>
     </div>
   );
 }

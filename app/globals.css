@@ -38,6 +38,12 @@ html {
   scroll-behavior: smooth;
 }
 
+/* /emulator eye gaze: hide the real cursor inside the phone while a gaze point is there */
+[data-phone-screen][data-gaze-cursor="hidden"],
+[data-phone-screen][data-gaze-cursor="hidden"] * {
+  cursor: none !important;
+}
+
 /* Caregiver hero checklist: dwell ring filling, then the tick drawing in */
 @keyframes ring-fill {
   from {
