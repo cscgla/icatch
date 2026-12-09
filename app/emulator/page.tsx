@@ -332,7 +332,7 @@ function QuickToggleRow({
   );
 }
 
-function QuickControls({ onClose, onOpenIcatch }: { onClose: () => void; onOpenIcatch: () => void }) {
+function QuickControls({ onClose, onOpenIcatch, onOpenSpeech }: { onClose: () => void; onOpenIcatch: () => void; onOpenSpeech: () => void }) {
   const [eyeTracking, setEyeTracking] = useState(true);
   const [readAloud, setReadAloud] = useState(false);
   const [speechToText, setSpeechToText] = useState(false);
@@ -373,11 +373,122 @@ function QuickControls({ onClose, onOpenIcatch }: { onClose: () => void; onOpenI
           <QuickToggleRow icon={<QcBell />} label="Selection sound" on={selectionSound} onToggle={() => setSelectionSound((v) => !v)} divider />
         </div>
 
-        {/* Open iCATCH */}
-        <HoldDarkButton label="Open iCATCH" onActivate={onOpenIcatch} />
+        {/* Open iCATCH + microphone */}
+        <div className="mt-4 flex items-stretch gap-3">
+          <div className="flex-1">
+            <HoldDarkButton label="Open iCATCH" onActivate={onOpenIcatch} />
+          </div>
+          <MicButton onActivate={onOpenSpeech} />
+        </div>
 
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Speech Shortcut (bottom sheet)                                      */
+/* ------------------------------------------------------------------ */
+
+function SpeechShortcut({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="absolute inset-0 z-40 flex flex-col justify-end">
+      {/* scrim */}
+      <button type="button" aria-label="Close speech shortcut" onClick={onClose} className="absolute inset-0 bg-black/40" />
+
+      {/* sheet */}
+      <div className="relative z-10 rounded-t-3xl bg-[#F4F7FF] p-4 shadow-2xl">
+        {/* header */}
+        <div className="mb-3 flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <Image src="/logo.png" alt="iCatch" width={32} height={32} className="h-8 w-8 rounded-lg" />
+            <span className="text-lg font-extrabold text-[#0B1F4B]">Speech Shortcut</span>
+          </span>
+          <HoldCloseButton onActivate={onClose} />
+        </div>
+
+        {/* transcription card */}
+        <div className="rounded-2xl border border-[#C9D3EA] bg-white p-4">
+          <p className="mb-3 text-sm font-semibold text-[#4B5563]">iCATCH thinks you are saying…</p>
+
+          {/* waveform */}
+          <div className="flex h-20 items-center justify-center gap-1 rounded-xl bg-[#EAF0FF] px-4" aria-hidden>
+            {[30, 55, 40, 80, 60, 95, 50, 70, 45, 90, 55, 75, 40, 60, 35, 50, 30].map((h, i) => (
+              <span
+                key={i}
+                className="w-1.5 rounded-full bg-[#1F4FD8]"
+                style={{ height: `${h}%`, opacity: i < 3 || i > 13 ? 0.4 : 1 }}
+              />
+            ))}
+          </div>
+
+          {/* guessed command */}
+          <div className="mt-4 rounded-2xl border border-[#1F4FD8] bg-[#F4F7FF] px-4 py-5 text-center">
+            <p className="text-xl font-extrabold leading-snug text-[#0B1F4B]">PayNow Mum $20 for lunch</p>
+          </div>
+        </div>
+
+        {/* confirm */}
+        <div className="mt-4 rounded-2xl border border-[#C9D3EA] bg-white p-4">
+          <p className="mb-3 text-sm font-bold text-[#0B1F4B]">Say &quot;Yes&quot; to confirm.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <HoldChoice label={`"No"`} variant="light" onActivate={onClose} />
+            <HoldChoice label={`"Yes"`} variant="blue" onActivate={onClose} />
+          </div>
+        </div>
+
+        {/* cancel */}
+        <div className="mt-4">
+          <HoldDarkButton label={`"Cancel"`} onActivate={onClose} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Yes/No choice: hover fills a ring, then fires. Click too. */
+function HoldChoice({ label, variant, onActivate }: { label: string; variant: "light" | "blue"; onActivate: () => void }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1500);
+  const blue = variant === "blue";
+  const size = 20;
+  const stroke = 2.5;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <button
+      type="button"
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className={`flex h-14 w-full touch-none select-none items-center justify-center gap-2 rounded-2xl border text-base font-bold ${
+        blue ? "border-[#1F4FD8] bg-[#1F4FD8] text-white" : "border-[#1F4FD8] bg-white text-[#1F4FD8]"
+      }`}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="flex-none">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={blue ? "rgba(255,255,255,0.35)" : "#C9D3EA"} strokeWidth={stroke} />
+        {progress > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={blue ? "#fff" : "#1F4FD8"}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      {label}
+    </button>
   );
 }
 
@@ -449,7 +560,7 @@ function HoldFillButton({ label, onActivate }: { label: string; onActivate: () =
   );
 }
 
-/** Dark button (Open iCATCH): hover fills a ring beside the label, then fires. */
+/** Dark button (Open iCATCH / "Cancel"): hover fills a ring beside the label, then fires. */
 function HoldDarkButton({ label, onActivate }: { label: string; onActivate: () => void }) {
   const { progress, begin, cancel } = useHold(onActivate, 1500);
   const size = 22;
@@ -469,7 +580,7 @@ function HoldDarkButton({ label, onActivate }: { label: string; onActivate: () =
         cancel();
         onActivate();
       }}
-      className="mt-4 flex h-14 w-full touch-none select-none items-center justify-center gap-3 rounded-2xl bg-[#0B1F4B] text-base font-bold text-white"
+      className="flex h-14 w-full touch-none select-none items-center justify-center gap-3 rounded-2xl bg-[#0B1F4B] text-base font-bold text-white"
     >
       {/* dwell ring */}
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="flex-none">
@@ -490,6 +601,58 @@ function HoldDarkButton({ label, onActivate }: { label: string; onActivate: () =
         )}
       </svg>
       {label}
+    </button>
+  );
+}
+
+/** Microphone button: hover-dwell ring, then opens Speech Shortcut. Click too. */
+function MicButton({ onActivate, active = false }: { onActivate: () => void; active?: boolean }) {
+  const { progress, begin, cancel } = useHold(onActivate, 1500);
+  const size = 56;
+  const stroke = 3;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+
+  return (
+    <button
+      type="button"
+      aria-label="Microphone"
+      aria-pressed={active}
+      onPointerEnter={begin}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onFocus={begin}
+      onBlur={cancel}
+      onClick={() => {
+        cancel();
+        onActivate();
+      }}
+      className={`relative flex h-14 w-14 flex-none items-center justify-center rounded-2xl border ${
+        active ? "border-[#1F4FD8] bg-[#1F4FD8] text-white" : "border-[#C9D3EA] bg-white text-[#1F4FD8]"
+      }`}
+    >
+      {/* dwell ring */}
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="absolute inset-0">
+        {progress > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={active ? "#fff" : "#1F4FD8"}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      {/* mic icon */}
+      <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path strokeLinecap="round" d="M6 11a6 6 0 0 0 12 0M12 17v4" />
+      </svg>
     </button>
   );
 }
@@ -577,6 +740,7 @@ export default function EmulatorPage() {
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [speechOpen, setSpeechOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
@@ -618,8 +782,15 @@ export default function EmulatorPage() {
               setQuickOpen(false);
               setOpenApp("settings");
             }}
+            onOpenSpeech={() => {
+              setQuickOpen(false);
+              setSpeechOpen(true);
+            }}
           />
         )}
+
+        {/* Speech Shortcut bottom sheet */}
+        {speechOpen && <SpeechShortcut onClose={() => setSpeechOpen(false)} />}
 
       </div>
     </div>
