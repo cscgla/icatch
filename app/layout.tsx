@@ -17,6 +17,10 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "iCatch",
   description: "Hackrift 2026",
+  icons: {
+    icon: { url: "/logo.png", type: "image/png", sizes: "600x600" },
+    apple: "/logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

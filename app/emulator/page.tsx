@@ -752,6 +752,37 @@ function QcBell() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tutorial tip: points at the iCatch app until eye tracking is on     */
+/* ------------------------------------------------------------------ */
+
+function EyeTrackingTip() {
+  return (
+    // Phones: above the phone, arrow pointing down at the iCatch icon.
+    // Wider: in the left column, level with the icon, arrow pointing right at it.
+    <div
+      role="note"
+      className="relative w-full max-w-[380px] rounded-2xl bg-neutral-800 p-4 text-white shadow-xl md:col-start-1 md:row-start-1 md:mt-[52px] md:w-[260px] md:justify-self-end"
+    >
+      <span
+        aria-hidden
+        className="absolute -bottom-2 left-[56px] h-4 w-4 rotate-45 bg-neutral-800 md:bottom-auto md:left-auto md:-right-2 md:top-[34px]"
+      />
+      <p className="flex items-center gap-2 text-sm font-bold">
+        <svg viewBox="0 0 24 24" className="h-5 w-5 flex-none text-blue-300" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+          <path d="M2 12c1.5-3.5 5.3-7 10-7s8.5 3.5 10 7c-1.5 3.5-5.3 7-10 7S3.5 15.5 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        Turn on eye tracking
+      </p>
+      <p className="mt-1.5 text-sm leading-snug text-neutral-200">
+        Open the <span className="font-bold text-white">iCatch</span> app on the phone to turn on eye
+        tracking.
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -767,6 +798,7 @@ export default function EmulatorPage() {
   const [openApp, setOpenApp] = useState<AppId | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [speechOpen, setSpeechOpen] = useState(false);
+  const eye = useEyeControlState();
 
   return (
     // Phones: the eye-control tiles sit above the phone. Wider: the phone stays centred
@@ -774,6 +806,9 @@ export default function EmulatorPage() {
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-100 p-4 md:grid md:grid-cols-[1fr_auto_1fr] md:content-center md:items-start md:gap-6">
       {/* First visit only: what this page is, and where eye control is turned on */}
       <EmulatorIntro />
+
+      {/* Tutorial tip: on the home screen until eye tracking is turned on */}
+      {!eye.enabled && openApp === null && <EyeTrackingTip />}
 
       {/* Eye control: Pause/Resume, Menu, ▲, ▼ (filled by gazectl; empty while it is off) */}
       <div
