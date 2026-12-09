@@ -50,6 +50,7 @@ const EYE_STATUS: Record<EyeControlState["state"], string> = {
   calibrating: "Calibrating: look at each dot",
   on: "On",
   paused: "Paused",
+  reconnecting: "Reconnecting to the gazectl desktop app…", // @gazectl/web 0.7: desktop stream dropped, retrying
   error: "Could not start",
 };
 

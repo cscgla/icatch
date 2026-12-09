@@ -23,7 +23,7 @@ if (!existsSync(model)) {
 // The eye model (WebEyeTrack's BlazeGaze, MIT) and onnxruntime-web's WebAssembly runtime:
 // the one build (jsep: WebGPU + WebAssembly) the onnxruntime-web bundle loads.
 const here = dirname(fileURLToPath(import.meta.url));
-for (const f of ["blazegaze.onnx", "BLAZEGAZE_LICENSE.txt"]) cpSync(join(here, "..", "assets", f), join(out, f));
+for (const f of ["blazegaze.onnx", "BLAZEGAZE_LICENSE.txt", "gazectl-worker.js"]) cpSync(join(here, "..", "assets", f), join(out, f));
 const ort = join(dirname(req.resolve("onnxruntime-web")), "");
 mkdirSync(join(out, "ort"), { recursive: true });
 for (const f of ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"])

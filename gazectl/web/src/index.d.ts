@@ -1,4 +1,4 @@
-export type GazeState = "off" | "starting" | "calibrating" | "on" | "paused" | "error";
+export type GazeState = "off" | "starting" | "calibrating" | "on" | "paused" | "reconnecting" | "error";
 export interface StateEvent { state: GazeState; source: "camera" | "desktop" | null; error?: string; accuracyPx?: number }
 export interface GazeOptions {
   /** "auto": the gazectl desktop app's stream if it is running, else this camera. */

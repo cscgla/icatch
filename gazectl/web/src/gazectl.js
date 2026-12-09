@@ -41,6 +41,7 @@ const DEFAULTS = {
   reading: false,               // reading mode: scrolls when you read at the bottom (menu toggles it)
   speak: false,                 // say what was selected (speechSynthesis)
   worker: true,                 // run the tracker in a Web Worker (falls back to this thread)
+  workerPath: "/gazectl/gazectl-worker.js",
   lang: null,                   // "en" | "zh" | "ms" | "ta"; default: the page's <html lang>, else the browser's
 };
 
@@ -283,7 +284,9 @@ class GazeCtlImpl extends Emitter {
   }
 
   async _startWorker(gen, v) {
-    const w = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    // A prebuilt, self-contained file from the self-hosted assets (scripts/build-worker.mjs):
+    // works the same under every bundler, and nothing is fetched from a CDN.
+    const w = new Worker(new URL(this.opts.workerPath, location.href), { type: "module" });
     const ready = new Promise((res, rej) => {
       w.onmessage = (m) => (m.data.type === "ready" ? res(m.data) : m.data.type === "error" ? rej(new Error(m.data.message)) : null);
       w.onerror = (e) => rej(new Error(e.message || "worker failed to load"));

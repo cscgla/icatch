@@ -21,7 +21,7 @@
     "**/react.js"
   ],
   "scripts": {
-    "assets": "node scripts/copy-assets.mjs demo/public/gazectl",
+    "assets": "node scripts/build-worker.mjs && node scripts/copy-assets.mjs demo/public/gazectl",
     "demo": "npm run assets && vite demo",
     "build:demo": "npm run assets && vite build demo --outDir ../dist-demo --emptyOutDir",
     "test": "vitest run test",

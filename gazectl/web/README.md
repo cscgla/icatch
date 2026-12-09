@@ -119,9 +119,10 @@ npm run e2e         # Playwright, 7 tests: fake camera + mocked desktop stream (
 
 ## Bundlers
 
-The tracker runs in a module Web Worker (`new Worker(new URL("./worker.js", import.meta.url), { type: "module" })`).
-Next.js and webpack handle this as-is. With Vite, set `worker: { format: "es" }` in `vite.config.js`.
-If the worker can't start, GazeCtl falls back to running on the page's main thread.
+The tracker runs in a Web Worker loaded from your self-hosted assets
+(`/gazectl/gazectl-worker.js`, copied by `copy-assets.mjs`; option `workerPath`). It is
+prebuilt, so no bundler setup is needed. If the worker can't start, GazeCtl falls back to
+running on the page's main thread.
 
 ## Options added in 0.7
 
