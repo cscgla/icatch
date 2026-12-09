@@ -333,3 +333,49 @@ export class PersonalHead {
     return { x: z.reduce((s, v, i) => s + v * W[0][i], 0), y: z.reduce((s, v, i) => s + v * W[1][i], 0) };
   }
 }
+
+/**
+ * Fatigue (tired eyes): gaze gets shakier during fixations and blinks get more frequent.
+ *
+ * How it decides:
+ * - Each second of fixation adds one jitter value: the RMS spread of raw gaze around its
+ *   own mean.
+ * - Blinks are counted by the caller (blink()).
+ * - The first BASE_S seconds of fixation set this person's own baseline.
+ * - After that, "tired" means the last 60 values' median is above 1.35 x baseline, or
+ *   blinks per minute over the last 2 minutes are above 2 x baseline.
+ * - Hysteresis: back to fresh below 1.15 x.
+ *
+ * Measured in tools/sim.mjs fatigue (docs/IMPROVEMENTS.md).
+ */
+export class FatigueMonitor {
+  constructor({ baseS = 120, hi = 1.35, lo = 1.15 } = {}) {
+    Object.assign(this, { baseS, hi, lo });
+    this.win = []; this.vals = []; this.base = null; this.blinks = []; this.baseBlink = null; this.tired = false; this.t0 = null;
+  }
+  /** Raw gaze sample (before smoothing) while fixating; returns true when "tired" changes. */
+  push(x, y, t, fixating) {
+    this.t0 ??= t;
+    if (!fixating) { this.win = []; return false; }
+    this.win.push([x, y, t]);
+    if (t - this.win[0][2] < 1) return false;
+    const n = this.win.length, mx = this.win.reduce((s, p) => s + p[0], 0) / n, my = this.win.reduce((s, p) => s + p[1], 0) / n;
+    this.vals.push(Math.sqrt(this.win.reduce((s, p) => s + (p[0] - mx) ** 2 + (p[1] - my) ** 2, 0) / n));
+    this.win = [];
+    if (this.base == null) {
+      if (this.vals.length >= this.baseS) {
+        this.base = median(this.vals);
+        this.baseBlink = this.blinks.length / Math.max(1, (t - this.t0) / 60);
+      }
+      return false;
+    }
+    if (this.vals.length > 600) this.vals.splice(0, this.vals.length - 600);
+    const recent = median(this.vals.slice(-60)), r = recent / this.base;
+    const cut = t - 120, bpm = this.blinks.filter((b) => b > cut).length / 2;
+    const blinky = this.baseBlink > 0 && bpm > 2 * this.baseBlink && bpm >= 20;
+    const was = this.tired;
+    this.tired = was ? r > this.lo || blinky : r > this.hi || blinky;
+    return was !== this.tired;
+  }
+  blink(t) { this.blinks.push(t); if (this.blinks.length > 400) this.blinks.shift(); }
+}
