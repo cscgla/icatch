@@ -26,6 +26,21 @@ const DEFAULTS = {
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
 };
 
+/** Every eye movement and what the web version does with it, exactly as implemented
+ *  here. Shown in the menu's Controls page and in the settings toggle. */
+export const CONTROLS = [
+  ["Look at a button or link and hold", "The ring fills (1 s), then it is clicked. A text box gets the cursor instead."],
+  ["Look at Pay, Send, Delete, Buy…", "Same, but the ring takes twice as long, so it cannot happen by accident."],
+  ["Look away before the ring is full", "Nothing is clicked; the ring starts again next time."],
+  ["Eyes jump across the screen", "The ring waits: it only fills while your eyes rest."],
+  ["Blink", "Ignored: the cursor stays where it was."],
+  ["Look at ▼ or ▲ (right edge)", "Scrolls down or up; keeps scrolling every 0.4 s while you look."],
+  ["Look at Menu (top right)", "Opens this menu: back, forward, top, bottom, slower, faster, recalibrate…"],
+  ["Look at Pause eye control", "Nothing reacts to your eyes until you look at Resume."],
+  ["Face not seen (left the camera)", "Nothing can be clicked until your face is back."],
+  ["Press Esc three times (keyboard)", "Turns eye control off at once and releases the camera."],
+];
+
 class Emitter {
   constructor() { this.h = {}; }
   on(e, f) { (this.h[e] ??= new Set()).add(f); return () => this.h[e].delete(f); }
@@ -205,7 +220,9 @@ class GazeCtlImpl extends Emitter {
     this.gaze = p;
     this.emit("gaze", p && { x: p.x, y: p.y, fixation: fixating });
     if (this.state !== "on" && this.state !== "paused") return this._draw();
-    const tiles = this.state === "paused" ? [this.resumeTarget()] : [this.pauseTarget(), ...this.scrollTargets(), ...this.targets];
+    const tiles = this.menuEl ? this.menuTargets()
+      : this.state === "paused" ? [this.resumeTarget()]
+      : [this.pauseTarget(), this.menuTarget(), ...this.scrollTargets(), ...this.targets];
     const radius = Math.max(60, Math.min(200, this.cal?.cvPx || 100));
     this.snapped = p ? snap(p.x, p.y, tiles, radius, this.snapped) : null;
     // where the user was last reading (not on our tiles): the scroll arrows scroll that
@@ -216,6 +233,7 @@ class GazeCtlImpl extends Emitter {
   }
 
   pauseTarget() { const r = this.pauseEl.getBoundingClientRect(); return { id: "gz:pause", x: r.left, y: r.top, w: r.width, h: r.height, label: "Pause" }; }
+  menuTarget() { const r = this.menuBtn.getBoundingClientRect(); return { id: "gz:openmenu", el: this.menuBtn, x: r.left, y: r.top, w: r.width, h: r.height, label: "Menu" }; }
   resumeTarget() { const t = this.pauseTarget(); return { ...t, id: "gz:resume", label: "Resume" }; }
   /** The scroll strip (desktop IMPROVEMENTS #10): repeat=true, so keeping the eyes on an
    *  arrow scrolls again every 0.4 s - 2500 px took 31.7 s instead of 66.6 s via a menu. */
@@ -240,11 +258,82 @@ class GazeCtlImpl extends Emitter {
     if (t.id === "gz:pause") return this.pause();
     if (t.id === "gz:resume") return this.resume();
     if (t.id === "gz:up" || t.id === "gz:down") return this.scroll(t.id === "gz:up" ? -1 : 1);
+    if (t.id === "gz:openmenu") return this.openMenu();
+    if (String(t.id).startsWith("gz:menu:")) return this._menuPick(+t.id.slice(8));
     const el = t.el;
     this.emit("select", { element: el, label: t.label });
     el.focus?.({ preventScroll: true });
     const editable = el.matches("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true], select");
     if (!editable) el.click();
+  }
+
+  // ---------------------------------------------------------- menu
+  /** Everything else a mouse or keyboard would do, as big gaze tiles. */
+  menuItems() {
+    const se = document.scrollingElement;
+    return [
+      ["Back", () => history.back()],
+      ["Forward", () => history.forward()],
+      ["Top of page", () => se.scrollTo({ top: 0, behavior: "smooth" })],
+      ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: "smooth" })],
+      [this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
+      [`Slower (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(+0.3)],
+      [`Faster (${this.dwell?.dwellS.toFixed(1)} s)`, () => this._setDwell(-0.3)],
+      ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
+      ["Controls", () => this.openMenu("controls"), false, true],
+      ["Pause eye control", () => this.pause()],
+      ["Turn eye control off", () => this.disable()],
+      ["Close menu", () => {}],
+    ].filter((i) => !i[2]).map(([label, run, , keep]) => ({ label, run, keep }));
+  }
+
+  _setDwell(d) {
+    const v = Math.min(3, Math.max(0.5, Math.round(((this.dwell?.dwellS ?? 1) + d) * 10) / 10));
+    if (this.dwell) this.dwell.dwellS = v;
+    this.opts.dwell = v;
+    try { localStorage.setItem("gazectl.dwell", String(v)); } catch {}
+  }
+
+  /** page: "main" (the tiles) or "controls" (what each eye movement does). */
+  openMenu(page = "main") {
+    if (!this.ui || (this.state !== "on" && this.state !== "paused")) return;
+    if (this.state === "paused") this.resume();
+    this.closeMenu();
+    const m = (this.menuEl = document.createElement("div"));
+    m.className = "gz-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", page === "controls" ? "Eye control: controls" : "Eye control menu");
+    if (page === "controls") {
+      m.innerHTML = `<h2>What your eyes can do</h2><table>${CONTROLS.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
+        <div class="gz-tiles gz-row"><button type="button" data-i="0">Back to menu</button><button type="button" data-i="1">Close</button></div>`;
+      this.menu = [{ label: "Back to menu", run: () => this.openMenu("main"), keep: true }, { label: "Close", run: () => {} }];
+    } else {
+      this.menu = this.menuItems();
+      m.innerHTML = `<h2>Menu</h2><div class="gz-tiles">${this.menu.map((it, i) => `<button type="button" data-i="${i}">${it.label}</button>`).join("")}</div>`;
+    }
+    m.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => this._menuPick(+b.dataset.i)));
+    this.ui.append(m);
+    this.menuPage = page;
+    this.snapped = null; this.dwell?.reset();
+    this.emit("menu", { open: true, page });
+  }
+
+  closeMenu() {
+    if (!this.menuEl) return;
+    this.menuEl.remove(); this.menuEl = null; this.menu = null;
+    this.emit("menu", { open: false });
+  }
+
+  _menuPick(i) {
+    const it = this.menu?.[i];
+    if (!it) return;
+    if (!it.keep) this.closeMenu();
+    it.run();
+  }
+
+  menuTargets() {
+    return [...this.menuEl.querySelectorAll("button[data-i]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: "gz:menu:" + el.dataset.i, el, x: r.left, y: r.top, w: r.width, h: r.height, label: el.textContent };
+    });
   }
 
   // ---------------------------------------------------------- calibration
@@ -301,6 +390,7 @@ class GazeCtlImpl extends Emitter {
     ui.innerHTML = `
       <div class="gz-cursor" aria-hidden="true"></div>
       <button class="gz-pause" type="button">Pause eye control</button>
+      <button class="gz-menubtn" type="button" aria-haspopup="dialog">☰ Menu</button>
       <div class="gz-strip"><button class="gz-up" type="button" aria-label="Scroll up">▲</button><button class="gz-down" type="button" aria-label="Scroll down">▼</button></div>
       <div class="gz-live" role="status" aria-live="polite" style="position:absolute;left:-9999px"></div>
       <style>
@@ -310,6 +400,15 @@ class GazeCtlImpl extends Emitter {
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
         [data-gazectl-ui] .gz-pause.gz-paused{background:#7a4a00}
         [data-gazectl-ui] .gz-pause:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
+        [data-gazectl-ui] .gz-menubtn{position:fixed;top:12px;right:212px;z-index:2147483645;min-width:150px;min-height:96px;border-radius:16px;border:3px solid #fff;background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-menu{position:fixed;inset:0;z-index:2147483646;background:rgba(8,12,24,.95);color:#fff;font:18px/1.4 system-ui;padding:24px 32px;overflow:auto}
+        [data-gazectl-ui] .gz-menu h2{margin:0 0 16px;font-size:30px}
+        [data-gazectl-ui] .gz-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+        [data-gazectl-ui] .gz-tiles button{min-height:120px;border-radius:18px;border:3px solid #fff;background:#2b3a55;color:#fff;font:700 24px system-ui;cursor:pointer}
+        [data-gazectl-ui] .gz-tiles.gz-row{margin-top:20px}
+        [data-gazectl-ui] .gz-menu table{border-collapse:collapse;width:100%;font-size:20px}
+        [data-gazectl-ui] .gz-menu th,[data-gazectl-ui] .gz-menu td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #fff3}
+        [data-gazectl-ui] .gz-menu th{width:38%;color:#ffd400}
         [data-gazectl-ui] .gz-strip{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:2147483645;display:flex;flex-direction:column;gap:18px}
         [data-gazectl-ui] .gz-strip[hidden]{display:none}
         [data-gazectl-ui] .gz-strip button{width:120px;height:150px;border-radius:18px;border:3px solid #fff;background:#1d2b4fdd;color:#fff;font:700 44px system-ui;cursor:pointer}
@@ -321,6 +420,8 @@ class GazeCtlImpl extends Emitter {
     this.pauseEl = ui.querySelector(".gz-pause");
     this.live = ui.querySelector(".gz-live");
     this.pauseEl.onclick = () => (this.state === "paused" ? this.resume() : this.pause());
+    this.menuBtn = ui.querySelector(".gz-menubtn");
+    this.menuBtn.onclick = () => this.openMenu();
     this.stripEl = ui.querySelector(".gz-strip");
     this.upEl = ui.querySelector(".gz-up"); this.downEl = ui.querySelector(".gz-down");
     this.upEl.onclick = () => this.scroll(-1); this.downEl.onclick = () => this.scroll(1);
@@ -329,6 +430,8 @@ class GazeCtlImpl extends Emitter {
     this._offState = this.on("state", ({ state }) => {
       if (!this.pauseEl) return;
       this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
+      this.menuBtn.hidden = state === "paused";
+      if (state !== "on") this.closeMenu();
       this.pauseEl.textContent = state === "paused" ? "Resume eye control" : "Pause eye control";
       this.pauseEl.classList.toggle("gz-paused", state === "paused");
       this.live.textContent = { on: "Eye control on", paused: "Eye control paused", calibrating: "Calibrating" }[state] ?? "";
@@ -359,7 +462,8 @@ class GazeCtlImpl extends Emitter {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
-    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = null;
+    this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
+    this.menuEl = null; this.menu = null;
     this.calLayer?.remove(); this.calLayer = null;
     this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;
   }

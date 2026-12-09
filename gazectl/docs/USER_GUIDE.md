@@ -118,6 +118,10 @@ Turn it on, allow the camera, and look at each dot once to calibrate.
 - **Scroll:** look at **▼** (scroll down) or **▲** (scroll up) at the right edge of the
   screen. Keep looking and it keeps scrolling; look away to stop. It scrolls the part of
   the page you were reading.
+- **Menu:** look at **☰ Menu** (top right) for Back, Forward, Top / End of page, show or
+  hide the scroll arrows, Slower / Faster, Recalibrate, Pause and Turn off. Its
+  **Controls** page lists every eye movement and what it does (also under the switch in
+  the site's settings).
 - **Stop:** look at **Pause eye control** (top right), flip the switch, or press Esc three times.
 
 ## 4. Settings reference (`settings.json`)

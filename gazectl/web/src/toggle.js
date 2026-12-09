@@ -2,7 +2,7 @@
 // Windows Settings > Accessibility > Eye control: one switch, a plain explanation of
 // what turning it on does (camera, stays on this device), a status line, and the
 // ways back out. Operable by mouse, keyboard and - once on - by gaze itself.
-import { GazeCtl } from "./gazectl.js";
+import { GazeCtl, CONTROLS } from "./gazectl.js";
 
 const STATUS = {
   off: "Off",
@@ -40,6 +40,7 @@ export class GazeCtlToggle extends Base {
         .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
         .acts button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
         select{font:inherit;padding:6px}
+        table{border-collapse:collapse;margin-top:6px} th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid #8884} th{font-weight:600;width:42%}
       </style>
       <div class="row">
         <button class="sw" id="sw" role="switch" aria-checked="false" aria-labelledby="lbl" aria-describedby="st help"></button>
@@ -48,7 +49,9 @@ export class GazeCtlToggle extends Base {
       <p id="help">Use your eyes to select buttons and links on this site: look at one and hold your gaze until the ring fills.
       Turning this on uses your camera. Video is processed <b>only on this device</b> and is never sent anywhere.
       To turn it off: this switch, the <b>Pause eye control</b> tile, or press <kbd>Esc</kbd> three times.</p>
-      <div class="acts" id="acts" hidden><button id="recal" type="button">Recalibrate</button></div>
+      <div class="acts" id="acts" hidden><button id="recal" type="button">Recalibrate</button><button id="menu" type="button">Open menu</button></div>
+      <details id="controls"><summary>Controls: what your eyes can do</summary>
+        <table>${CONTROLS.map(([a, b]) => `<tr><th scope="row">${a}</th><td>${b}</td></tr>`).join("")}</table></details>
       <details><summary>Options</summary>
         <p><label for="src" style="font-weight:400;font-size:1em">Eye tracker:</label>
         <select id="src">
@@ -68,6 +71,7 @@ export class GazeCtlToggle extends Base {
     $("src").onchange = (e) => { try { localStorage.setItem("gazectl.source.choice", e.target.value); } catch {} };
     $("dw").onchange = (e) => { try { localStorage.setItem("gazectl.dwell", e.target.value); } catch {} if (GazeCtl.dwell) GazeCtl.dwell.dwellS = +e.target.value; };
     $("recal").onclick = () => GazeCtl.calibrate();
+    $("menu").onclick = () => GazeCtl.openMenu();
     this.sw.onclick = () => this.toggle();
     this._off = GazeCtl.on("state", (s) => this._render(s));
     this._render({ state: GazeCtl.state });

@@ -124,3 +124,56 @@ test("scroll strip: looking at ▼ keeps scrolling the page, ▲ scrolls back", 
   await page.waitForTimeout(1800);
   expect(await page.evaluate(() => scrollY)).toBeLessThan(down);
 });
+
+async function mockStream(page) {
+  await page.routeWebSocket("ws://127.0.0.1:8766/gaze", (ws) => {
+    ws.send(JSON.stringify({ type: "hello", app: "gazectl", version: "0.6.0", hz: 30 }));
+    let timer;
+    page.exposeFunction("__gazeAt", (x, y) => {
+      clearInterval(timer);
+      timer = setInterval(() => ws.send(JSON.stringify({ type: "gaze", x, y, fixation: true, confidence: 0.9 })), 33);
+    }).catch(() => {});
+  });
+}
+async function lookAt(page, locator) {
+  const b = await locator.boundingBox();
+  const pos = await page.evaluate(({ x, y }) => ({ x: x + screenX + (outerWidth - innerWidth) / 2, y: y + screenY + (outerHeight - innerHeight) - (outerWidth - innerWidth) / 2 }),
+    { x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  await page.evaluate(({ x, y }) => window.__gazeAt(x, y), pos);
+}
+
+test("menu by gaze: open it, End of page, Controls page, Back", async ({ page }) => {
+  await mockStream(page);
+  await page.goto("/");
+  await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "6000px"; document.querySelector("main").append(d); });
+  await page.getByRole("link", { name: "Messages" }).click();          // a history entry for Back
+  const sw = await openSettings(page);
+  await sw.click();
+  await expect(page.locator("body")).toHaveAttribute("data-gazectl", "on", { timeout: 15000 });
+  await page.getByRole("button", { name: "Close" }).click();
+  const menu = page.getByRole("dialog", { name: "Eye control menu" });
+
+  await lookAt(page, page.getByRole("button", { name: "☰ Menu" }));
+  await expect(menu).toBeVisible({ timeout: 4000 });
+  await lookAt(page, menu.getByRole("button", { name: "End of page" }));
+  await expect(menu).toBeHidden({ timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 4000 }).toBeGreaterThan(3000);
+
+  await lookAt(page, page.getByRole("button", { name: "☰ Menu" }));
+  await expect(menu).toBeVisible({ timeout: 4000 });
+  await lookAt(page, menu.getByRole("button", { name: "Controls" }));
+  const controls = page.getByRole("dialog", { name: "Eye control: controls" });
+  await expect(controls).toContainText("Press Esc three times", { timeout: 4000 });
+  await lookAt(page, controls.getByRole("button", { name: "Back to menu" }));
+  await expect(menu).toBeVisible({ timeout: 4000 });
+  await lookAt(page, menu.getByRole("button", { name: "Back", exact: true }));
+  await expect(page).not.toHaveURL(/#messages/, { timeout: 4000 });
+});
+
+test("settings switch lists the controls", async ({ page }) => {
+  await page.goto("/");
+  await openSettings(page);
+  const t = page.locator("gazectl-toggle");
+  await t.getByText("Controls: what your eyes can do").click();
+  await expect(t.getByRole("row", { name: /Look at ▼ or ▲/ })).toBeVisible();
+});

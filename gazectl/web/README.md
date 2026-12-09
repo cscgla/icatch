@@ -63,6 +63,11 @@ the settings component from a server component, import it with
   control is on. Look at one: after the dwell it scrolls 40% of a screen, then again every
   0.4 s for as long as you keep looking. It scrolls the area you were last reading (a
   chat list, a side panel), otherwise the page. Hide it with `enable({ scrollStrip: false })`.
+- **Menu** (☰ Menu tile, top right, next to Pause): a full-screen page of big tiles —
+  Back, Forward, Top of page, End of page, Show/Hide scroll arrows, Slower, Faster (dwell
+  time, remembered), Recalibrate, **Controls** (every eye movement and what it does),
+  Pause, Turn eye control off, Close menu. `GazeCtl.openMenu()` / `openMenu("controls")`
+  open it from code; the settings switch has an "Open menu" button and the same Controls list.
 - **Clicking by gaze**: the cursor snaps to the nearest button or link (big-target
   snapping) and the ring fills only while the eyes rest (fixation gate); it restarts if
   the gaze wanders off (smart cancel). Buttons such as Pay, Send, Delete need twice as
@@ -109,5 +114,5 @@ Safari 16.4+ should work but is untested. Needs a secure context (HTTPS or local
 npm install
 npm run demo        # http://localhost:5173 — sample clinic site with the toggle in "Accessibility settings"
 npm test            # 15 unit tests (calibration, smoothing, snapping, dwell)
-npm run e2e         # Playwright, 5 tests: fake camera + mocked desktop stream (no real gaze)
+npm run e2e         # Playwright, 7 tests: fake camera + mocked desktop stream (no real gaze)
 ```
