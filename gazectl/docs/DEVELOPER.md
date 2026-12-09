@@ -47,8 +47,12 @@ one test is known to fail without them. Android: `cd android; .\gradlew.bat :gaz
 
 | Tool | Measures |
 |---|---|
-| `tools/select_sim.py` | Types phrases on the real keyboard with gaze replayed from bench recordings: wrong selections/min, seconds per selection, words/min. `--model iris\|cnn`, `--kb grid\|groups` |
+| `tools/select_sim.py` | Types phrases on the real keyboard with gaze replayed from bench recordings: wrong selections/min, seconds per selection, words/min. `--model iris\|cnn`, `--kb grid\|groups\|onestep`, `--set heldout`, `--repeat` (each phrase twice, learning on), `--nolearn`, `--opt name=value` |
 | `tools/zoom_sim.py` | Clicks 18-px links through intent, zoom and picker: right / wrong / none |
+| `tools/scroll_sim.py` | Scrolls a page 2500 px through the menu or the scroll strip (`--panel`): seconds, stray selections, distance off |
+| `tools/reading_sim.py` | Reads 120 lines with the bench gaze error: `--mode reading` (auto-scroll) vs `strip` |
+| `tools/group_opt.py` | Hill-climbs the one-step keyboard's letter groups on the built-in corpus |
+| `tools/cpu_bench.py`, `tools/startup_bench.py` | CPU per frame and launch-to-first-frame on recorded MPIIFaceGaze frames (no camera) |
 | `tools/gaze_bench.py` | 70 s live dot test; saves raw landmarks to `data/bench/` |
 | `tools/gaze_eval.py` | Re-scores model changes on those bench recordings |
 | `tools/dataset_extract.py`, `tools/dataset_eval.py` | MPIIFaceGaze (download it yourself; CC BY-NC-SA, research only, never commit it): per-person calibrate-once error, after moving, with silent recal, per axis; `--grid 3x4`, `--perturb` |

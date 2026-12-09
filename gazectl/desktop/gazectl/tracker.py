@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .lowlight import face_brightness
+
 from .config import models_dir
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/"
@@ -57,6 +59,7 @@ class GazeFeatures:
     cnn_x: float = float("nan")
     cnn_y: float = float("nan")
     cnn_h: object = None          # BlazeGaze's 16-d last hidden layer (personal.py); not in vector()
+    lum: float = -1.0             # face brightness 0-255 (lowlight.py); not in vector()
     lid_u: float = float("nan")   # upper-eyelid height above the eye-corner line, in eye widths
     # MediaPipe blendshape scores 0..1 for facial-gesture clicks (gestures.FaceClick);
     # not part of vector(): the gaze model never sees them.
@@ -233,6 +236,11 @@ class Tracker:
             sc = {c.category_name: c.score for c in bs[i]}
             f.jaw_open = float(sc.get("jawOpen", 0.0))
             f.brow_up = float(sc.get("browInnerUp", 0.0))
+        try:
+            hh, ww = rgb.shape[:2]
+            f.lum = face_brightness(rgb, np.array([[p.x * ww, p.y * hh] for p in res.face_landmarks[i]]))
+        except Exception:  # noqa: BLE001 - brightness is a hint, never worth a lost frame
+            pass
         if self.cnn is not None and m is not None:
             try:
                 lm = np.array([[p.x, p.y] for p in res.face_landmarks[i]])

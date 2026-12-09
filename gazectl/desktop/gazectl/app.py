@@ -26,6 +26,8 @@ from .calibration import Calibration, hold_offset, nine_points, robust_samples
 from .config import Settings, data_dir
 from .filters import Median2D, OneEuro2D
 from .personal import CAL_PER_DOT, PersonalHead
+from .reading import ReadingScroller
+from .lowlight import LowLight
 from .recal import OnlineCorrection, cal_fingerprint
 from .fixation import FixationFilter
 from .headpointer import HeadPointer
@@ -68,9 +70,30 @@ class TrackerThread(QThread):
         except Exception as e:
             self.failed.emit(str(e))
             return
+        fails = 0
         while self._running:
             t0 = time.monotonic()
-            self.sample.emit(tr.read())
+            try:
+                f = tr.read()
+                fails = 0
+            except Exception as e:  # noqa: BLE001
+                # Watchdog (docs/IMPROVEMENTS.md #18): an exception here used to end the
+                # thread, and with it all control until someone restarted the app.
+                # Reopen the camera and models instead, backing off up to 5 s.
+                fails += 1
+                print(f"tracker error, restarting ({fails}): {e}", file=sys.stderr)
+                self.sample.emit(None)
+                try:
+                    tr.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(min(5.0, 0.5 * fails))
+                try:
+                    tr = Tracker(self.camera_index, self.appearance)
+                except Exception as e2:  # noqa: BLE001
+                    print(f"tracker restart failed: {e2}", file=sys.stderr)
+                continue
+            self.sample.emit(f)
             # Tiered tracking: in sleep we only need "is someone looking?", so 5 fps
             # cuts CPU (and battery) ~6x versus the 30 fps used for control.
             time.sleep(max(0.0, 1.0 / self.fps - (time.monotonic() - t0)))
@@ -147,7 +170,9 @@ class Controller(QObject):
         self.W, self.H = geo.width(), geo.height()
         self.scale = scr.devicePixelRatio()
         self.ui = UiCall()
+        Overlay.text_scale = 1.3 if self.S.large_text else 1.0
         self.overlay = Overlay(geo)
+        self.overlay.high_contrast = self.S.high_contrast
         self.overlay.show()
 
         from .actions import Actions
@@ -158,6 +183,23 @@ class Controller(QObject):
         self.predictor = Predictor()
         self.bridge = ChromeBridge(self.S.bridge_port)
         self.bridge.start()
+        self.stream = None
+        self._stream_cal = False
+        if self.S.gaze_stream:
+            from .gazestream import GazeStream
+            self.stream = GazeStream(self.S.gaze_stream_port, self.S.gaze_stream_origins)
+            # runs on the stream's thread: only set flags, the GUI thread acts on them
+            self._stream_pause = None
+            def cmd(name, p):
+                if name == "calibrate":
+                    self._stream_cal = True
+                elif name == "pause":
+                    self._stream_pause = bool(p.get("paused", True))
+            self.stream.on_command = cmd
+            self.stream.status_fn = lambda: {
+                "calibrated": self.cal is not None, "cv_px": round(self.cal.cv_px) if self.cal is not None else None,
+                "screen": {"w": self.W, "h": self.H, "dpr": self.scale}}
+            self.stream.start()
         self.uia = UiaTargets(self.scale)
         self.uia.start()
         self._ai = None
@@ -212,6 +254,8 @@ class Controller(QObject):
         # 60 px = the profile's default jitter, until a calibration measures this user's.
         self.dwell.spread_px = S.dwell_spread_k * 60.0 if S.dwell_spread_k else None
         self.max_cols = 0
+        self.reader = ReadingScroller(self.H)
+        self.lowlight = LowLight()
         self.snapped: Target | None = None
         self.confidence = 0.0
         # Target prediction (the core AI): learned routine + flow prior + per-user noise.
@@ -333,6 +377,19 @@ class Controller(QObject):
         if state != "ok":
             x = y = None    # locked / not live / looking away: no gaze, so nothing can ever click
         self.intent.push(x, y)
+        if self.stream is not None:
+            self.stream.mode = self.gest.mode.value
+            self.stream.publish(x, y, self.W, self.H, fixating, self.confidence, state)
+            if self._stream_pause is not None:
+                p, self._stream_pause = self._stream_pause, None
+                if p:
+                    self._pause()
+                else:
+                    self.gest.mode = Mode.AWAKE
+            if self._stream_cal:
+                self._stream_cal = False
+                self.start_calibration()
+                return
         targets = self._targets()
         snapped, self.confidence, self._ranked = None, 0.0, []
         if x is not None and 0 <= x <= self.W and 0 <= y <= self.H:
@@ -370,6 +427,14 @@ class Controller(QObject):
         for e in events:
             self._on_gesture(e, t)
 
+        if face and self.lowlight.update(t, getattr(f, "lum", None)):
+            self.metrics.log("lowlight", f"{f.lum:.0f}")
+            self.toast("It's dark here: a lamp in front of you makes tracking more accurate", 8)
+            self.say("It is dark. A light in front of you helps the tracking.")
+        if mode == Mode.AWAKE and self.overlay.panel is None and self.reader.on:
+            d = self.reader.update(t, y)
+            if d and not (self.bridge.connected and self.bridge.targets() and self.bridge.scroll(d)):
+                self.act.scroll(-max(1, round(d / 100)), self.W / 2, self.H / 2)
         if mode == Mode.AWAKE:
             # Payments don't arm here: they go to the slider in _select, which is stricter
             # than a long blink. Other risky things (send, delete) arm + long blink.
@@ -870,6 +935,9 @@ class Controller(QObject):
             ev = self.dwell.confirm(t)
             if ev:
                 self._select(ev.target)
+            elif self.reader.on and self.overlay.panel is None:
+                self.reader.toggle_pause()   # reading mode: a long blink pauses / resumes it
+                self.say("Reading paused" if self.reader.paused else "Reading", interrupt=True)
             elif self.S.pointer_mode != "gaze" and self.overlay.panel is None:
                 self.recentre_head()   # nothing to confirm: a long blink re-centres the head pointer
         elif e == "back":
@@ -911,6 +979,10 @@ class Controller(QObject):
             return
         if tgt.source == "overlay" and self.overlay.panel is not None:
             item = self.overlay.panel.items_by_id.get(tgt.id)
+            if item and self.S.speak_selections and self.overlay.panel.title != "Keyboard":
+                # Spoken feedback: hear what was chosen without having to look for it.
+                # Not on the keyboard, where it would talk over every letter group.
+                self.say(item.label.strip("“”"), interrupt=True)
             if item:
                 item.action()
             return
@@ -988,7 +1060,8 @@ class Controller(QObject):
             self.show_panel(Panel("Menu", ([ai_row] if ai_row else []) + [
                 [I("AI: what next?", self.open_ai_tiles, color="#4a2b7a"), I("Keyboard", self.open_keyboard),
                  I("Speak phrases", self.open_phrases)],
-                [I("Back", self._do(self.act.back)), I("Scroll down", self._do(lambda: self._scroll(1))),
+                [I("Back", self._do(self.act.back)),
+                 I("Scroll…", self.open_scroll) if self.S.scroll_panel else I("Scroll down", self._do(lambda: self._scroll(1))),
                  I("More…", lambda: self.open_menu(full=True), color="#2b5a5a")],
                 [I("Close", self.close_panel, color="#444"), I("EMERGENCY", self.arm_emergency, risky=True)],
             ]))
@@ -1008,9 +1081,28 @@ class Controller(QObject):
             # Edge gestures are off by default (Settings.edge_*), so these live here.
             [I("Scroll up", self._do(lambda: self._scroll(-1))), I("Scroll down", self._do(lambda: self._scroll(1))),
              I(f"Pointer: {self.S.pointer_mode}", self._cycle_pointer, color="#2b5a5a"),
-             I("Recentre head", self.recentre_head, color="#2b5a5a")],
+             I("Recentre head", self.recentre_head, color="#2b5a5a"),
+             I("Reading mode: " + ("on" if self.reader.on else "off"), self._toggle_reading, color="#2b5a5a")],
         ]
         self.show_panel(Panel("Menu", rows))
+
+    def _toggle_reading(self) -> None:
+        self.reader.on, self.reader.paused = not self.reader.on, False
+        self.close_panel()
+        self.say("Reading mode on. The page scrolls when you read near the bottom. Blink long to pause."
+                 if self.reader.on else "Reading mode off", interrupt=True)
+
+    def open_scroll(self) -> None:
+        """Scroll strip at the right edge (docs/IMPROVEMENTS.md #10): the page stays
+        visible and an arrow keeps scrolling while the gaze stays on it (REPEAT_S in
+        snapping.py), so one trip through the menu covers any distance.
+        tools/scroll_sim.py, 2500 px: 66.6 -> 31.7 s, stray selections 1.8 -> 0.
+        A "Page down" tile was dropped: next to the arrows it fired again while the eyes
+        moved on, overshooting by thousands of px."""
+        I = Item
+        self.show_panel(Panel("Scroll", [
+            [I("▲", lambda: self._scroll(-1), repeat=True)], [I("▼", lambda: self._scroll(1), repeat=True)],
+            [I("Done", self.close_panel, color="#444")]], header=" ", top=10, reflow=False, side=420))
 
     def _do(self, fn: Callable[[], None]) -> Callable[[], None]:
         def run():
@@ -1372,6 +1464,8 @@ class Controller(QObject):
         if self.mouse_mode:
             self.toast("No calibration in mouse test mode", 3)
             return
+        if self.stream is not None:
+            self.stream.event({"type": "calibration", "state": "started"})
         self.close_panel()
         self.calibrating = True
         self.tracker.fps = 30
@@ -1468,10 +1562,14 @@ class Controller(QObject):
                 raise ValueError(f"too rough (~{new.cv_px:.0f} px, {good_dots}/{len(self._cal_pts)} dots usable). "
                                  "Face the camera with light on your face")
             self.cal = new
+            if self.stream is not None:
+                self.stream.event({"type": "calibration", "state": "done", "cv_px": round(new.cv_px)})
             self._pose_ref = None   # the guard follows from the new calibration pose
             self._refresh_pose = None
         except ValueError as e:
             self.toast(f"Calibration failed: {e}", 8)
+            if self.stream is not None:
+                self.stream.event({"type": "calibration", "state": "failed", "reason": str(e)})
             self.say("Calibration failed. Trying again.")
             QTimer.singleShot(3000, self.start_calibration)
             return
@@ -1542,6 +1640,7 @@ class Controller(QObject):
                           ("Pointer: head", lambda: self.set_pointer_mode("head")),
                           ("Pointer: eyes + head", lambda: self.set_pointer_mode("hybrid")),
                           ("Recentre head", self.recentre_head),
+                          ("Caregiver settings…", self._open_caregiver),
                           ("Open settings folder", self._open_settings),
                           ("Show/hide targets", self._toggle_targets),
                           ("AI target prediction on/off (A/B test)", self._toggle_prediction),
@@ -1572,6 +1671,11 @@ class Controller(QObject):
 
     def _toggle_targets(self) -> None:
         self.overlay.show_targets = not self.overlay.show_targets
+
+    def _open_caregiver(self) -> None:
+        from .caregiver import make_dialog
+        self._care = make_dialog(self.S, on_saved=lambda: self.toast("Settings saved; restart gazectl to apply all", 5))
+        self._care.show()
 
     def _open_settings(self) -> None:
         import os

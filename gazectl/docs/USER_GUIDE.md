@@ -65,9 +65,16 @@ The first page has big tiles:
 - **AI: what next?** looks at the screen and suggests 4–6 likely actions as big tiles,
   e.g. "Reply to Mum" or "Play next episode".
 - **Keyboard** and **Speak phrases** (ready-made sentences, read aloud).
-- **Back** and **Scroll down**.
+- **Back** and **Scroll…**. Scroll… opens a strip at the right edge; the page stays
+  visible. Keep looking at ▼ (or ▲) and the page keeps moving, a step about every
+  1.2 s. Look at **Done** when you are there.
 - **More…**: say a command, Home, recent apps, notifications, call carer, dictation,
-  captions, read screen aloud, recalibrate, Scroll up, pointer mode, recentre head, pause.
+  captions, read screen aloud, recalibrate, Scroll up, pointer mode, recentre head, pause,
+  and **Reading mode**.
+- **Reading mode** (More… > Reading mode): for long pages. When your eyes rest near the
+  bottom third of the screen for a moment, the page moves up by a third. A long blink
+  pauses or resumes it (to look at a picture without scrolling). Look at the tile again
+  to turn it off.
 - **Close** and **EMERGENCY**. EMERGENCY needs a long blink, then starts a 5 s countdown;
   another long blink cancels. It sends the carer alert.
 
@@ -79,8 +86,9 @@ Each letter takes one look. There are 6 big **letter groups**, with the most-use
 - For a name or another word it doesn't know, look at **Spell…**. Then each letter takes two looks: the group first, then the letter. Spelling ends at the next space.
 - To use two looks for every letter, set `kb_layout: "groups"` in `settings.json`.
 
-Word predictions and a ⌫ are along the top. A whole word is one look. Earlier messages are
-offered as whole phrases. Letters that make no known word need a slightly longer look, which
+Word predictions and a ⌫ are along the top. A whole word is one look. gazectl learns the
+words you use: messages you Insert or Send make those words come up sooner next time. Earlier
+messages are offered as whole phrases once you have typed their first letters. Letters that make no known word need a slightly longer look, which
 stops stray letters while your eyes move around. Bottom row: space, ⌫, AI replies, Speak,
 Insert (types into the app) and Send. The setting `kb_layout: "grid"` puts all letters on
 one screen instead.
@@ -104,12 +112,25 @@ folder (source install).
 
 ## 4. Settings reference (`settings.json`)
 
-Open it with tray > Open settings folder. Restart gazectl after editing.
+The settings a carer changes most are also in **tray > Caregiver settings…**, a normal
+window used with the mouse: dwell time, click method, keyboard, high contrast, large text,
+spoken selections, speech, automatic re-aim. The same window has **Export usage by day
+(CSV)**: looks, letters typed, letters saved by predictions, Backs, emergencies and low-light
+warnings per day, from the local log. Nothing leaves the computer.
+
+For everything else, open `settings.json` with tray > Open settings folder, and restart
+gazectl after editing. If the file is damaged (a typo), gazectl starts with its last good
+copy. `settings.json` and `calibration.json` keep their last 3 versions as `.bak1`–`.bak3`.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `click_method` | `"dwell"` | `"dwell"`, `"gesture"` (mouth/eyebrows) or `"both"` |
-| `kb_layout` | `"groups"` | `"groups"` (two looks per letter) or `"grid"` (all letters) |
+| `kb_layout` | `"onestep"` | `"onestep"` (one look per letter), `"groups"` (two looks per letter) or `"grid"` (all letters) |
+| `high_contrast` | `false` | black tiles with white edges; the looked-at tile turns yellow |
+| `large_text` | `false` | labels up to 1.3× larger (shrunk only where they would not fit) |
+| `speak_selections` | `false` | say the name of each chosen tile (not on the keyboard) |
+| `scroll_panel` | `true` | menu Scroll… opens the scroll strip; `false` = one 300 px step per menu trip |
+| `dwell_spread_k` | 1.5 | on our own tiles, the ring restarts if your gaze wanders more than this × your measured shake; 0 = off |
 | `precise_cursor` | `false` | `true` = a confident look presses directly, skipping the magnifier |
 | `zoom_view` | `true` | `false` = a text list ("Which one?") instead of the magnifier |
 | `dwell_override_s` | `0` | > 0 sets a fixed dwell time in seconds; 0 = chosen by calibration |
@@ -132,6 +153,8 @@ Open it with tray > Open settings folder. Restart gazectl after editing.
 | "Camera could not be opened" | Close Teams/Zoom/Camera; check Windows Settings > Privacy > Camera; try `camera_index: 1` |
 | Cursor consistently off in one direction | Use it normally for a minute (it learns from your picks), then Recalibrate |
 | Calibration "too rough" | Light on the face, face centred, closer to the screen, keep head still |
+| "It's dark here" message | The face has been dim for 10 s; a lamp in front of you (not behind) makes tracking more accurate |
+| Tiles hard to read | Caregiver settings…: High-contrast colours and Large text |
 | Things get pressed by accident | Raise `dwell_override_s` (e.g. 2.0), or set `external_dwell_needs_confirm: true` |
 | Too slow | `click_method: "both"`; use word predictions; the AI tiles |
 | "Locked: more than one face" | Only the user should be in view; it unlocks by itself |

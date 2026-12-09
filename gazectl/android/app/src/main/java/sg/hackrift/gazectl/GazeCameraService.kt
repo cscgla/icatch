@@ -45,8 +45,10 @@ class GazeCameraService : LifecycleService() {
 
     // Eye model for the per-user personal head; optional: without it tracking runs as before.
     private var blaze: BlazeGazeRunner? = null
-    private var blazeOk = 0; private var blazeMsSum = 0.0; private var lastHidden: DoubleArray? = null
+    @Volatile private var blazeOk = 0; @Volatile private var blazeMsSum = 0.0; @Volatile private var lastHidden: DoubleArray? = null
     private var blazeLastT = 0L
+    @Volatile private var blazeBusy = false
+    private val eyeExec = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
@@ -134,21 +136,23 @@ class GazeCameraService : LifecycleService() {
         val clipped = Landmarks.isClipped(lms.map { it.x().toDouble() }, lms.map { it.y().toDouble() })
         val bs = r.faceBlendshapes().orElse(null)?.getOrNull(i)
         val score = { name: String -> bs?.firstOrNull { it.categoryName() == name }?.score()?.toDouble() ?: 0.0 }
-        var hidden: DoubleArray? = null
         val bz = blaze
-        // Duty cycle: the eye model took 113 ms per run on the x86 emulator (ARM code
-        // translated); run it at most 25% of the time and reuse its last output in
-        // between, so the landmark pipeline never falls behind on a slow phone.
+        // The eye model runs on its own thread at most EYE_HZ times a second (113 ms a run
+        // on the x86 emulator, ARM code translated); every frame uses its latest output.
+        // The landmark pipeline therefore never waits for it, and a slow phone just gets
+        // a slightly older hidden layer for the personal correction.
         val now = SystemClock.uptimeMillis()
-        if (bz != null && m != null && !GazeBus.lowPower && now - blazeLastT < 4 * bz.lastMs) hidden = lastHidden
-        else if (bz != null && m != null && !GazeBus.lowPower) {
-            blazeLastT = now
-            hidden = runCatching {
-                val bmp = com.google.mediapipe.framework.image.BitmapExtractor.extract(input)
-                bz.run(bmp, pts, m)?.second
-            }.onFailure { Log.w(TAG, "eye model frame failed: $it") }.getOrNull()
-            if (hidden != null) { blazeOk++; blazeMsSum += bz.lastMs; lastHidden = hidden }
+        if (bz != null && m != null && !GazeBus.lowPower && !blazeBusy && now - blazeLastT >= 1000 / EYE_HZ) {
+            blazeLastT = now; blazeBusy = true
+            val bmp = runCatching { com.google.mediapipe.framework.image.BitmapExtractor.extract(input) }.getOrNull()
+            if (bmp == null) blazeBusy = false else eyeExec.execute {
+                val h = runCatching { bz.run(bmp, pts, m)?.second }
+                    .onFailure { Log.w(TAG, "eye model frame failed: $it") }.getOrNull()
+                if (h != null) { blazeOk++; blazeMsSum += bz.lastMs; lastHidden = h }
+                blazeBusy = false
+            }
         }
+        val hidden = if (GazeBus.lowPower) null else lastHidden
         GazeBus.publish(f.copy(nFaces = faces.size, clipped = clipped, jawOpen = score("jawOpen"), browUp = score("browInnerUp"),
             cnnH = hidden))
     }
@@ -174,10 +178,28 @@ class GazeCameraService : LifecycleService() {
                     val face = r.faceLandmarks().firstOrNull() ?: run { Log.i(TAG, "selftest: no face found"); return@Thread }
                     val pts = face.map { Pt(it.x() * bmp.width.toDouble(), it.y() * bmp.height.toDouble()) }
                     val m = r.facialTransformationMatrixes().get()[0]
-                    var out: Pair<DoubleArray, DoubleArray>? = null; var ms = 0.0
-                    repeat(20) { out = bz.run(bmp, pts, m); ms += bz.lastMs }
-                    Log.i(TAG, "selftest: eye model %.1f ms/run, gaze_output=%s hidden=%s".format(ms / 20,
-                        out?.first?.joinToString { "%.3f".format(it) }, out?.second?.joinToString { "%.3f".format(it) }))
+                    // Each variant 20 runs after 3 warm-ups: total and pre-processing ms, and
+                    // how far its outputs are from the desktop-identical two-step warp.
+                    fun bench(r: BlazeGazeRunner, direct: Boolean): Pair<DoubleArray, DoubleArray>? {
+                        r.direct = direct
+                        repeat(3) { r.run(bmp, pts, m) }
+                        var out: Pair<DoubleArray, DoubleArray>? = null; var ms = 0.0; var prep = 0.0
+                        repeat(20) { out = r.run(bmp, pts, m); ms += r.lastMs; prep += r.prepMs }
+                        Log.i(TAG, "selftest: %s%s %.1f ms/run (prep %.1f), gaze_output=%s hidden=%s".format(
+                            if (direct) "direct warp" else "two-step warp", if (r.usingNnapi) " NNAPI" else " CPU",
+                            ms / 20, prep / 20, out?.first?.joinToString { "%.4f".format(it) },
+                            out?.second?.take(4)?.joinToString { "%.3f".format(it) }))
+                        return out
+                    }
+                    // its own runner: the service may stop (no camera on an emulator) mid-test
+                    val own = BlazeGazeRunner(this, nnapi = false)
+                    val ref = bench(own, false)
+                    val fast = bench(own, true)
+                    own.close()
+                    if (ref != null && fast != null) Log.i(TAG, "selftest: direct vs two-step: gaze diff %.4f, hidden max diff %.4f".format(
+                        Math.hypot(ref.first[0] - fast.first[0], ref.first[1] - fast.first[1]),
+                        ref.second.indices.maxOf { Math.abs(ref.second[it] - fast.second[it]) }))
+                    runCatching { BlazeGazeRunner(this, nnapi = true) }.getOrNull()?.let { nn -> bench(nn, true); nn.close() }
                 }
             }.onFailure { Log.w(TAG, "selftest failed", it) }
         }.start()
@@ -197,10 +219,12 @@ class GazeCameraService : LifecycleService() {
         statT0 = now; statFrames = frameNo; faceFrames = 0; noFaceFrames = 0
     }
 
-    companion object { private const val TAG = "gazectl" }
+    companion object { private const val TAG = "gazectl"; private const val EYE_HZ = 10 }
 
     override fun onDestroy() {
         landmarker?.close()
+        eyeExec.shutdown()
+        eyeExec.awaitTermination(1, java.util.concurrent.TimeUnit.SECONDS)   // a run in flight uses the session
         blaze?.close()
         exec.shutdown()
         super.onDestroy()

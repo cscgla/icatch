@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
 from .snapping import Target
@@ -26,6 +26,7 @@ class Item:
     color: str = "#2b3a55"
     small: bool = False          # keyboard keys use a smaller font
     dwell_s: float | None = None # per-item dwell (payment slider segments are quick looks)
+    repeat: bool = False         # fires again every short look while the gaze stays (scroll)
 
 
 @dataclass
@@ -38,6 +39,7 @@ class Panel:
     targets: list[Target] = field(default_factory=list)
     items_by_id: dict[str, Item] = field(default_factory=dict)
     zoom: tuple | None = None            # (QPixmap, (x, y, w, h) where it is drawn): zoom view, targets pre-placed
+    side: int = 0                        # > 0: a strip this wide at the right edge, the page stays visible
 
     def layout(self, w: int, h: int, top: int | None = None) -> None:
         """Rows share the height equally; items in a row share the width equally.
@@ -53,17 +55,21 @@ class Panel:
         gap = 10
         avail_h = h - top - gap
         rh = avail_h / len(self.rows)
+        x0 = w - self.side if self.side else 0
         for r, row in enumerate(self.rows):
-            cw = (w - gap) / len(row)
+            cw = ((self.side or w) - gap) / len(row)
             for c, it in enumerate(row):
                 tid = f"panel:{r}:{c}"
-                self.targets.append(Target(tid, c * cw + gap, top + r * rh + gap, cw - gap, rh - gap,
-                                           label=it.label, source="overlay", risky=it.risky,
-                                           payload={"dwell_s": it.dwell_s} if it.dwell_s else {}))
+                pl = {"dwell_s": it.dwell_s} if it.dwell_s else {}
+                if it.repeat:
+                    pl["repeat"] = True
+                self.targets.append(Target(tid, x0 + c * cw + gap, top + r * rh + gap, cw - gap, rh - gap,
+                                           label=it.label, source="overlay", risky=it.risky, payload=pl))
                 self.items_by_id[tid] = it
 
 
 class Overlay(QWidget):
+    text_scale = 1.0   # large-text option (Settings.large_text): every label 1.3x
     def __init__(self, geometry) -> None:
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                          | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput
@@ -90,6 +96,7 @@ class Overlay(QWidget):
         self.lock = ""                          # safety lock message (multi-face / liveness)
         self.slider_step = 0
         self.debug_targets: list[Target] = []
+        self.high_contrast = False
 
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
@@ -130,7 +137,10 @@ class Overlay(QWidget):
                               5 if hot else 2))
                 p.drawRoundedRect(QRectF(t.x, t.y, t.w, t.h), 10, 10)
         elif self.panel is not None:
-            p.fillRect(0, 0, W, H, QColor(8, 12, 24, 238))
+            if self.panel.side:
+                p.fillRect(W - self.panel.side, 0, self.panel.side, H, QColor(8, 12, 24, 238))
+            else:
+                p.fillRect(0, 0, W, H, QColor(8, 12, 24, 238))
             self._text(p, QRectF(20, 10, W - 160, self.panel.top - 20), self.panel.header or self.panel.title,
                        30 if self.panel.top <= 90 else 22,
                        align=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -140,12 +150,22 @@ class Overlay(QWidget):
                 col = QColor("#b3261e") if it.risky else QColor(it.color)
                 if t.id.startswith("panel:0:") and self.slider_step and int(t.id.split(":")[2]) < self.slider_step:
                     col = QColor("#00c853")      # slider segments already passed
-                if hot:
-                    col = col.lighter(150)
-                p.setBrush(col)
-                p.setPen(QPen(QColor("#ffffff") if hot else QColor("#556"), 4 if hot else 1))
+                ink = QColor("white")
+                if self.high_contrast:
+                    # High-contrast theme (docs/IMPROVEMENTS.md #19): black tiles with a
+                    # white edge, the looked-at tile solid yellow with black text, risky
+                    # ones dark red. Lowest text contrast 3.2:1 -> 10:1 (WCAG AAA is 7:1).
+                    col = QColor("#ffd600") if hot else QColor("#8b0000") if it.risky else QColor("#000000")
+                    ink = QColor("black") if hot else QColor("white")
+                    p.setBrush(col)
+                    p.setPen(QPen(QColor("#ffffff"), 6 if hot else 3))
+                else:
+                    if hot:
+                        col = col.lighter(150)
+                    p.setBrush(col)
+                    p.setPen(QPen(QColor("#ffffff") if hot else QColor("#556"), 4 if hot else 1))
                 p.drawRoundedRect(QRectF(t.x, t.y, t.w, t.h), 16, 16)
-                self._text(p, QRectF(t.x + 8, t.y + 8, t.w - 16, t.h - 16), it.label, 22 if it.small else 28)
+                self._text(p, QRectF(t.x + 8, t.y + 8, t.w - 16, t.h - 16), it.label, 22 if it.small else 28, ink=ink)
 
         if self.show_targets and self.panel is None:
             # Debug view (tray -> Show targets): what snapping can see. If a button you
@@ -245,9 +265,19 @@ class Overlay(QWidget):
 
     @staticmethod
     def _text(p: QPainter, r: QRectF, text: str, size: int,
-              align=Qt.AlignmentFlag.AlignCenter) -> None:
-        f = QFont("Segoe UI", size)
+              align=Qt.AlignmentFlag.AlignCenter, ink: QColor | None = None) -> None:
+        flags = int(align | Qt.TextFlag.TextWordWrap)
+        pt = round(size * Overlay.text_scale)
+        f = QFont("Segoe UI", pt)
         f.setBold(True)
+        if Overlay.text_scale > 1:
+            # Large text: as big as fits. A clipped label is worse than a smaller one.
+            while pt > size:
+                br = QFontMetrics(f).boundingRect(r.toRect(), flags, text)
+                if br.width() <= r.width() and br.height() <= r.height():
+                    break
+                pt -= 1
+                f.setPointSize(pt)
         p.setFont(f)
-        p.setPen(QColor("white"))
-        p.drawText(r, int(align | Qt.TextFlag.TextWordWrap), text)
+        p.setPen(ink or QColor("white"))
+        p.drawText(r, flags, text)

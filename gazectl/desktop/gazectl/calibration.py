@@ -190,7 +190,7 @@ class Calibration:
 
     def save(self) -> None:
         d = {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in self.__dict__.items()}
-        write_json(data_dir() / "calibration.json", d)
+        write_json(data_dir() / "calibration.json", d, backup=True)
 
     @classmethod
     def load(cls) -> "Calibration | None":

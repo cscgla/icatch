@@ -71,24 +71,56 @@ def read_json(path: Path, default):
     """Load JSON, surviving a corrupt file (power cut mid-write, hand edit gone wrong).
     The bad file is kept as *.corrupt for the caregiver instead of crashing the app,
     which for this user would mean losing their only way to use the computer."""
-    if not path.exists():
+    if not path.exists() and not _backups(path):
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        log.error("could not read %s (%s); using defaults", path, e)
-        try:
-            path.replace(path.with_suffix(path.suffix + ".corrupt"))
-        except OSError:
-            pass
+        log.error("could not read %s (%s); trying backups", path, e)
+        if path.exists():
+            try:
+                path.replace(path.with_suffix(path.suffix + ".corrupt"))
+            except OSError:
+                pass
+        # The newest backup that reads (docs/IMPROVEMENTS.md #18): a corrupt calibration
+        # would otherwise mean recalibrating before the user can do anything at all.
+        for b in _backups(path):
+            try:
+                data = json.loads(b.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            log.warning("restored %s from %s", path.name, b.name)
+            return data
         return default
 
 
-def write_json(path: Path, data, indent: int | None = None) -> None:
+BACKUPS = 3
+
+
+def _backups(path: Path) -> list[Path]:
+    return [b for b in (path.with_suffix(path.suffix + f".bak{i}") for i in range(1, BACKUPS + 1)) if b.exists()]
+
+
+def write_json(path: Path, data, indent: int | None = None, backup: bool = False) -> None:
     """Atomic write: temp file + rename, so a crash never leaves half a file."""
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=indent), encoding="utf-8")
+    text = json.dumps(data, indent=indent)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+    if backup:
+        # The last BACKUPS distinct versions, .bak1 = this one: a file corrupted later
+        # (disk error, hand edit) comes back as it was last written.
+        b1 = path.with_suffix(path.suffix + ".bak1")
+        try:
+            same = b1.exists() and b1.read_text(encoding="utf-8") == text
+        except OSError:
+            same = False
+        if not same:
+            for i in range(BACKUPS, 1, -1):
+                prev = path.with_suffix(path.suffix + f".bak{i - 1}")
+                if prev.exists():
+                    os.replace(prev, path.with_suffix(path.suffix + f".bak{i}"))
+            b1.write_text(text, encoding="utf-8")
 
 
 @dataclass
@@ -129,6 +161,10 @@ class Settings:
     # 96 px buttons 4.9 -> 4.1 s per click, wrong 0% both (eye model); links and 64 px
     # unchanged. p 0.9 skipped almost nothing; size 0.3 let 64 px through and doubled wrong.
     dwell_spread_k: float = 1.5        # ring restarts when gaze strays k x jitter during a dwell (0 = off); docs/IMPROVEMENTS.md #1
+    scroll_panel: bool = True          # menu Scroll… opens a side strip with repeating arrows (IMPROVEMENTS #10)
+    high_contrast: bool = False        # black / white / yellow tiles (IMPROVEMENTS #19)
+    large_text: bool = False           # labels 1.3x
+    speak_selections: bool = False     # say each tile's name as it is selected
     direct_select_p: float = 0.8       # skip the zoom when the top target is this likely... (1.0 = never)
     direct_select_size: float = 0.5    # ...and at least this many times the gaze error (cal.cv_px) tall and wide
     intent_prior: bool = True          # False = AI-off baseline (nearest target, no learned flow)
@@ -139,6 +175,11 @@ class Settings:
     emergency_webhook: str = ""        # e.g. https://ntfy.sh/<your-secret-topic>
     emergency_message: str = "EMERGENCY: gazectl user needs help now."
     bridge_port: int = 8765
+    # Local gaze stream for web apps (gazestream.py): off by default; only these page
+    # origins get samples (shell-style wildcards).
+    gaze_stream: bool = False
+    gaze_stream_port: int = 8766
+    gaze_stream_origins: list = field(default_factory=lambda: ["http://localhost:*", "http://127.0.0.1:*"])
     log_metrics: bool = True
     # --- calm cursor (see fixation.py): the cursor moves only when the gaze settles ---
     fixation_filter: bool = True
@@ -204,15 +245,15 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         f = data_dir() / "settings.json"
-        if not f.exists():
+        raw = read_json(f, None)   # a hand edit gone wrong used to crash the app at start
+        if not isinstance(raw, dict):
             s = cls()
             s.save()  # write defaults so the caregiver has a file to edit
             return s
-        raw = json.loads(f.read_text(encoding="utf-8"))
         t = Timings(**{k: v for k, v in raw.pop("timings", {}).items() if k in Timings.__dataclass_fields__})
         s = cls(**{k: v for k, v in raw.items() if k in cls.__dataclass_fields__})
         s.timings = t
         return s
 
     def save(self) -> None:
-        (data_dir() / "settings.json").write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        write_json(data_dir() / "settings.json", asdict(self), indent=2, backup=True)

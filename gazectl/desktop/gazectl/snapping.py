@@ -89,6 +89,8 @@ class DwellSelector:
         self._pts: list[tuple[float, float]] = []
 
     REFIX_PX = 60.0
+    REPEAT_S = 0.4
+    _last_id = ""
 
     def hold_off(self, until: float) -> None:
         """No selection before `until` (e.g. right after calibration ends)."""
@@ -133,11 +135,15 @@ class DwellSelector:
         # hasn't moved since the last selection (Midas-touch guard above).
         base = target.payload.get("dwell_s") or self.dwell_s
         need = base * (1.0 if self.fresh else 2.0)
+        if target.payload.get("repeat") and not self.fresh and self._last_id == target.id:
+            # Auto-repeat (scroll tiles): still looking at the tile just fired = "more".
+            need = self.REPEAT_S
         self.progress = min(1.0, (t - self.since) / need)
         if self.progress < 1.0:
             return None
         self.cooldown_until = t + self.cooldown_s
         self.current, self.progress = None, 0.0
+        self._last_id = target.id
         if gaze is not None:
             self.sel_pt, self.fresh = gaze, False
         if needs_confirm:
@@ -147,6 +153,10 @@ class DwellSelector:
 
     def _spread_break(self, gaze) -> bool:
         if self.spread_px is None or gaze is None or self.current is None:
+            return False
+        if self.current.source != "overlay" or self.current.id.startswith("zoom:"):
+            # Page links and zoom tiles are small: correcting the aim on them is normal,
+            # and restarting there cost 91% -> 83% right link clicks (tools/zoom_sim.py).
             return False
         self._pts.append(gaze)
         n = len(self._pts)

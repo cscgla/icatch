@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>gazectl web demo</title>
+  <style>
+    body{margin:0;font:18px/1.5 system-ui,sans-serif;background:#f6f7fb;color:#1b1f2a}
+    header{display:flex;align-items:center;gap:16px;padding:14px 24px;background:#1b2a4a;color:#fff}
+    header h1{font-size:22px;margin:0;flex:1}
+    header button{font:inherit;padding:10px 18px;border-radius:10px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer}
+    #settings{position:fixed;top:72px;right:24px;width:min(560px,92vw);background:#fff;color:#1b1f2a;border-radius:14px;padding:20px 22px;box-shadow:0 12px 40px #0004;z-index:10}
+    main{max-width:960px;margin:24px auto;padding:0 24px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px;margin:18px 0}
+    .grid button{font:inherit;font-weight:600;min-height:110px;border-radius:14px;border:0;background:#fff;box-shadow:0 2px 8px #0002;cursor:pointer}
+    form{display:grid;gap:12px;max-width:520px} input,textarea{font:inherit;padding:12px;border-radius:10px;border:1px solid #99a}
+    #log{min-height:1.5em;font-weight:600;color:#0b5cd5}
+    nav a{display:inline-block;margin-right:18px;padding:10px 4px}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Riverside Clinic</h1>
+    <button id="openSettings" aria-expanded="false" aria-controls="settings">Accessibility settings</button>
+  </header>
+  <section id="settings" hidden aria-label="Accessibility settings">
+    <h2 style="margin-top:0">Accessibility</h2>
+    <gazectl-toggle restore></gazectl-toggle>
+    <p><button id="closeSettings" type="button">Close</button></p>
+  </section>
+  <main>
+    <nav><a href="#appointments">Appointments</a><a href="#messages">Messages</a><a href="#help">Help</a></nav>
+    <p id="log" role="status" aria-live="polite"></p>
+    <h2>What would you like to do?</h2>
+    <div class="grid">
+      <button data-say="Book appointment">Book an appointment</button>
+      <button data-say="Repeat prescription">Repeat prescription</button>
+      <button data-say="Call a nurse">Call a nurse</button>
+      <button data-say="Test results">Test results</button>
+    </div>
+    <h2>Send a message</h2>
+    <form id="msg">
+      <input name="name" placeholder="Your name" aria-label="Your name">
+      <textarea name="text" rows="3" placeholder="Message" aria-label="Message"></textarea>
+      <button type="submit">Send message</button>
+    </form>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

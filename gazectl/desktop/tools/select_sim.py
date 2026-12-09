@@ -33,13 +33,16 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-W, H, FPS = 1536, 864, 30.0
+W, H, FPS = 1536, 864, float(os.environ.get("SIM_FPS", 30))
 PHRASES = ["i need water", "please call my wife", "turn off the light", "i am in pain",
            "thank you", "can you help me sit up", "what time is it", "i love you",
            "open the window", "i want to sleep now"]
 # Held out from gazectl/predict.py's built-in corpus: measures prediction changes on
 # sentences the predictor was not written around (--set heldout).
 PHRASE_SET = "train"
+# --repeat: every phrase is typed twice and "Insert"ed (predictor.learn), as people who
+# type with their eyes repeat themselves; --nolearn turns the learning off to compare.
+REPEAT, LEARN = False, True
 HELDOUT = ["my back hurts", "can i have some tea", "please turn me over", "i feel sick",
            "where is my phone", "call the nurse please", "i am cold", "can you close the door",
            "i want to go home", "what is for dinner"]
@@ -132,7 +135,8 @@ def run(model: str, n_phrases: int, seed: int, use_words: bool, tweak=None) -> d
     time.monotonic = lambda: clock[0]
     from gazectl.tracker import GazeFeatures
     stats = dict(false=0, correct=0, miss=0, seconds=0.0, chars=0)
-    for ph_i in range(n_phrases):
+    order = list(range(n_phrases)) * (2 if REPEAT else 1)
+    for ph_i in order:
         phrase = (HELDOUT if PHRASE_SET == "heldout" else PHRASES)[ph_i % len(PHRASES)]
         gaze = Gaze(sessions[ph_i % len(sessions)], rng)
         c = make_controller(gaze, model == "cnn")
@@ -153,7 +157,10 @@ def run(model: str, n_phrases: int, seed: int, use_words: bool, tweak=None) -> d
                 c.open_keyboard(); continue
             want = phrase[len(c.typed)] if phrase.startswith(c.typed) else None
             onestep = c._kb_onestep() and want not in (None, " ")
-            if onestep:
+            whole = next((t.label for t in panel.targets if t.label == "“" + phrase + "”"), None)
+            if whole and phrase.startswith(c.typed.strip()):
+                label = whole   # a remembered whole phrase is offered: one look finishes it
+            elif onestep:
                 # one-step keyboard: groups of the word's letters, then the decoded word
                 word = phrase[len(c.typed):].split(" ")[0]
                 seq = c._kb_seq
@@ -214,6 +221,8 @@ def run(model: str, n_phrases: int, seed: int, use_words: bool, tweak=None) -> d
                 stats["false"] += 1
                 if c.overlay.panel is None or c.overlay.panel.title != "Keyboard":
                     c.typed = before   # Close/Insert/Send by mistake: user reopens, text kept
+        if LEARN and c.typed == phrase:
+            c.predictor.learn(phrase)   # what Insert / Send do
         stats["seconds"] += clock[0] - t0
         stats["chars"] += len(phrase) if c.typed == phrase else 0
         print(f"  {phrase!r}: typed {c.typed!r} in {clock[0] - t0:.0f}s", file=sys.stderr, flush=True)
@@ -226,8 +235,14 @@ def run(model: str, n_phrases: int, seed: int, use_words: bool, tweak=None) -> d
 
 def _tweak(c, a) -> None:
     c.S.kb_layout = a.kb
+    if os.environ.get("GROUPS"):   # letter groups to compare (tools/group_opt.py)
+        from gazectl import app as appmod
+        appmod.KEY_GROUPS[:] = os.environ["GROUPS"].split(",")
     for kv in a.opt:
         k, v = kv.split("=", 1)
+        if k.isupper():   # a module constant, e.g. predict.MIN_PHRASE_PREFIX=0
+            import gazectl.predict as pm
+            setattr(pm, k, type(getattr(pm, k))(v)); continue
         setattr(c.S, k, type(getattr(c.S, k))(v))
     # settings read at construction time (dwell spread) are re-applied here
     k = c.S.dwell_spread_k
@@ -243,8 +258,11 @@ def main() -> None:
     ap.add_argument("--kb", default="grid", choices=["grid", "groups", "onestep"])
     ap.add_argument("--set", default="train", choices=["train", "heldout"])
     ap.add_argument("--opt", action="append", default=[], help="Settings override name=value, to compare variants")
+    ap.add_argument("--repeat", action="store_true")
+    ap.add_argument("--nolearn", action="store_true")
     a = ap.parse_args()
-    global PHRASE_SET
+    global PHRASE_SET, REPEAT, LEARN
+    REPEAT, LEARN = a.repeat, not a.nolearn
     PHRASE_SET = a.set
     s = run(a.model, a.phrases, a.seed, a.words or a.kb == "onestep", tweak=lambda c: _tweak(c, a))
     print(f"{a.model}{' +words' if a.words else ''} {a.kb}: {s['false_per_min']:.2f} false/min, "
