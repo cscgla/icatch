@@ -69,11 +69,11 @@ Webcam eye tracking is far less precise than a dedicated eye tracker. The number
 measured on a public dataset (MPIIFaceGaze, 15 people, on days after calibration, with the
 head in a different place):
 
-| | Error |
-|---|---|
-| With the eye model (default) | ~2.9 degrees, ~2.5 cm on a laptop screen |
-| Iris and head pose only | ~4.5 degrees |
-| A Tobii eye tracker, for comparison | ~0.5 to 1 degree |
+|                                     | Error                                    |
+| ----------------------------------- | ---------------------------------------- |
+| With the eye model (default)        | ~2.9 degrees, ~2.5 cm on a laptop screen |
+| Iris and head pose only             | ~4.5 degrees                             |
+| A Tobii eye tracker, for comparison | ~0.5 to 1 degree                         |
 
 That's why gazectl never asks you to hit something small directly. Everything goes through
 big tiles and a zoom. In our live tests on one person, calibration quality varied a lot

@@ -6,7 +6,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 
 const navLinks = [
-  { label: "Demos", href: "/#paynow" },
+  { label: "Demos", href: "/demos" },
   { label: "Case studies", href: "/case-study" },
 ];
 
@@ -80,6 +80,7 @@ export default function Nav() {
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  aria-current={pathname === item.href ? "page" : undefined}
                   className="block px-4 py-3.5 text-base font-bold text-[#0d1224] transition-colors hover:text-brand"
                 >
                   {item.label}
@@ -133,6 +134,7 @@ export default function Nav() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    aria-current={pathname === item.href ? "page" : undefined}
                     onClick={close}
                     className="flex min-h-12 items-center rounded-xl px-3 text-lg font-bold text-ink transition-colors hover:bg-haze"
                   >
