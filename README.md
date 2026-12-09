@@ -45,7 +45,7 @@ and `gazectl/web`, the in-browser SDK). How the parts connect:
   leaves the browser. Off: the switch, the Pause tile, or Esc three times.
 - **/emulator** uses `lib/gaze` (`GazeProvider`); its gazectl adapter talks to the desktop
   app's local gaze stream `ws://127.0.0.1:8766/gaze`. Turn the stream on in the desktop app
-  with `"gaze_stream": true` in `%LOCALAPPDATA%\gazectl\settings.json` (localhost pages are
+  with `"gaze_stream": true` in its `settings.json` (installed app: `%LOCALAPPDATA%\gazectl`; localhost pages are
   allowed; add a deployed site to `"gaze_stream_origins"`).
 - `npm run dev` / `npm run build` first copy the tracker runtime and model into
   `public/gazectl/` (`npm run gazectl:assets`; ignored by git).
