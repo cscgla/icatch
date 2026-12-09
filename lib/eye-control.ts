@@ -77,7 +77,8 @@ function source(): "auto" | "camera" | "desktop" {
 /** Turns eye control on (asks for the camera, calibrates the first time). Errors arrive as state "error". */
 export async function turnOnEyeControl() {
   try {
-    await GazeCtl.enable({ source: source(), dwell: getHoldSeconds() });
+    // On /emulator, pass its options again so the tiles always land in the dock beside the phone.
+    await GazeCtl.enable({ ...emulatorOpts, source: source(), dwell: getHoldSeconds() });
   } catch {
     /* reported through the "error" state event */
   }
@@ -103,22 +104,29 @@ export function resumeEyeControl() {
 }
 
 /** The gaze menu's tiles on /emulator. Left out: Slower/Faster (iCatch's Hold time sets
- *  it), Recalibrate and Turn eye control off (both in the iCatch app). */
-const EMULATOR_MENU: MenuId[] = ["back", "reading", "forward", "top", "end", "arrows", "controls", "pause", "close"];
+ *  it), Recalibrate and Turn eye control off (both in the iCatch app), and Show/Hide scroll
+ *  arrows (the emulator has no ▲ ▼ tiles). */
+const EMULATOR_MENU: MenuId[] = ["back", "reading", "forward", "top", "end", "controls", "pause", "close"];
+
+/** gazectl options while /emulator is open; null elsewhere. */
+let emulatorOpts: Record<string, unknown> | null = null;
 
 /**
  * Mount once on /emulator: restores the user's choice on entering, turns off on leaving.
- * controlsRef: the element beside the phone that holds gazectl's Pause, Menu and ▲ ▼ tiles.
+ * controlsRef: the element beside the phone that holds gazectl's Pause and Menu tiles.
  */
 export function useEmulatorEyeControl(controlsRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     // picker / confirmRisky off: a finished look clicks the phone's own button directly,
     // instead of gazectl's full-screen "Which one?" or "Pay?" tiles over the emulator.
-    GazeCtl.configure({ controls: controlsRef.current, menu: EMULATOR_MENU, picker: false, confirmRisky: false });
+    // scrollStrip off: no ▲ ▼ tiles, only Pause and Menu beside the phone.
+    emulatorOpts = { controls: controlsRef.current, menu: EMULATOR_MENU, picker: false, confirmRisky: false, scrollStrip: false };
+    GazeCtl.configure(emulatorOpts);
     if (GazeCtl.preferred && !GazeCtl.isEnabled()) void turnOnEyeControl();
     return () => {
       if (GazeCtl.isEnabled()) GazeCtl.disable({ keepPreference: true });
-      GazeCtl.configure({ controls: null, menu: null, picker: true, confirmRisky: true });
+      emulatorOpts = null;
+      GazeCtl.configure({ controls: null, menu: null, picker: true, confirmRisky: true, scrollStrip: true });
     };
   }, [controlsRef]);
 }

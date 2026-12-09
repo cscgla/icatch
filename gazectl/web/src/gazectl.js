@@ -808,7 +808,10 @@ class GazeCtlImpl extends Emitter {
       <div class="gz-toast" hidden></div>
       <style>
         [data-gazectl-ui] .gz-cursor{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;z-index:2147483647;display:none;
-          background:conic-gradient(#1F4FD8 calc(var(--p,0)*1turn),rgba(255,255,255,.15) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px);box-shadow:0 0 0 2px #0008}
+          box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(11,31,75,.55)}
+        [data-gazectl-ui] .gz-cursor::before{content:"";position:absolute;inset:0;border-radius:50%;
+          background:conic-gradient(#1F4FD8 calc(var(--p,0)*1turn),rgba(11,31,75,.35) 0);-webkit-mask:radial-gradient(circle,transparent 13px,#000 14px);mask:radial-gradient(circle,transparent 13px,#000 14px)}
+        [data-gazectl-ui] .gz-cursor::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#1F4FD8;box-shadow:0 0 0 2px #fff}
         [data-gazectl-ui] .gz-top{position:fixed;top:12px;right:12px;z-index:2147483645;display:flex;gap:20px}
         [data-gazectl-ui] .gz-pause{min-width:180px;min-height:96px;padding:12px 18px;border-radius:16px;border:3px solid #fff;
           background:#1d2b4f;color:#fff;font:700 20px system-ui;cursor:pointer}

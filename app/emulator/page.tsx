@@ -790,7 +790,7 @@ export default function EmulatorPage() {
   // Eye control (@gazectl/web) is scoped to /emulator: it is switched on and off in the
   // iCatch app inside the phone, comes back on entering if it was left on, and turns off
   // on leaving (see lib/eye-control.ts).
-  // gazectl puts its Pause, Menu and ▲ ▼ tiles in eyeControlsRef while eye control is on.
+  // gazectl puts its Pause and Menu tiles in eyeControlsRef while eye control is on.
   const eyeControlsRef = useRef<HTMLDivElement>(null);
   useEmulatorEyeControl(eyeControlsRef);
 
@@ -810,14 +810,14 @@ export default function EmulatorPage() {
       {/* Tutorial tip: on the home screen until eye tracking is turned on */}
       {!eye.enabled && openApp === null && <EyeTrackingTip />}
 
-      {/* Eye control: Pause/Resume, Menu, ▲, ▼ (filled by gazectl; empty while it is off) */}
+      {/* Eye control: Pause/Resume and Menu (filled by gazectl; empty while it is off) */}
       <div
         ref={eyeControlsRef}
         aria-label="Eye control"
         role="group"
         // Each tile fills its grid cell, so the grid sets the sizes:
-        // phones 2 × 2 above the phone; wider, one column beside it (arrows taller).
-        className="grid w-full max-w-[380px] grid-cols-2 auto-rows-[56px] gap-2 empty:hidden md:col-start-3 md:row-start-1 md:w-[180px] md:grid-cols-1 md:grid-rows-[88px_88px_120px_120px] md:gap-3 md:justify-self-start"
+        // phones: side by side above the phone; wider: stacked beside its top right.
+        className="grid w-full max-w-[380px] grid-cols-2 auto-rows-[56px] gap-2 empty:hidden md:col-start-3 md:row-start-1 md:w-[180px] md:grid-cols-1 md:auto-rows-[88px] md:gap-3 md:justify-self-start"
       />
 
       {/* Phone frame */}
