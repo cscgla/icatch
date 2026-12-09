@@ -45,7 +45,7 @@ test("camera: first use runs calibration; no face -> clear error, switch back of
   const sw = await openSettings(page);
   await sw.click();
   await expect(page.locator("body")).toHaveAttribute("data-gazectl", "calibrating", { timeout: 30000 });
-  await expect(page.getByText("Look at each dot until it disappears")).toBeVisible();
+  await expect(page.getByText("Follow the star with your eyes")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-gazectl", "error", { timeout: 60000 });
   await expect(page.locator("gazectl-toggle").getByRole("status")).toContainText("face");
   await expect(sw).toHaveAttribute("aria-checked", "false");

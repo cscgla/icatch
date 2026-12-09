@@ -8,10 +8,6 @@ All notable changes to `@gazectl/web`. Versions follow [semver](https://semver.o
 ## 0.7.0 (unreleased)
 
 ### Added
-- `controls` option: an element of the page to hold Pause, Menu and ▲ ▼, laid out by
-  the page (e.g. beside a phone mock-up) instead of fixed at the screen edge.
-- `menu` option and `MENU_IDS`: show only some menu tiles (e.g. hide Slower/Faster when
-  the page sets the hold time itself).
 - Opt-in anonymous accuracy metrics (`metricsUrl`). Off unless both the site sets an
   endpoint and the user ticks the box. Never sends frames or landmarks (docs/PRIVACY.md).
 - `VERSION` export.

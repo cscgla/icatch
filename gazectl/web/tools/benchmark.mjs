@@ -21,7 +21,7 @@ import { features, Calibration, median } from "../src/core.js";
 import * as core from "../src/core.js";
 
 const dir = process.argv[2], MD = process.argv.includes("--md");
-const PER_DOT = 8, RADIUS = 0.12, CLICKS = 20;
+const PER_DOT = 8, RADIUS = 0.12, CLICKS = 20, STREAM = !process.argv.includes("--no-stream");
 // Reference screen for "px": a 24-inch 16:9 monitor at 1920x1080, eyes 60 cm away.
 const REF_PX_PER_CM = 1920 / (24 * 2.54 * 16 / Math.hypot(16, 9)), REF_CM = 60;
 const refPx = (deg) => Math.tan(deg * Math.PI / 180) * REF_CM * REF_PX_PER_CM;
@@ -105,7 +105,7 @@ const METHODS = {
     fit(samples) {
       const P = ridgeFit(samples.map((s) => s.fr.f.cnn), samples.map((s) => [s.x, s.y]), 1e-6);
       return { predict: (fr) => P(fr.f.cnn),
-        learn: (clicks) => { const Q = ridgeFit([...samples.map((s) => s.fr.f.cnn), ...clicks.map((fr) => fr.f.cnn)], [...samples.map((s) => [s.x, s.y]), ...clicks.map((fr) => fr.t)], 1e-6); return (fr) => Q(fr.f.cnn); } };
+        learn: (clicks) => { const Q = ridgeFit([...samples.map((s) => s.fr.f.cnn), ...clicks.slice(-40).map((fr) => fr.f.cnn)], [...samples.map((s) => [s.x, s.y]), ...clicks.slice(-40).map((fr) => fr.t)], 1e-6); return (fr) => Q(fr.f.cnn); } };
     },
   },
   "gazectl, face points only": gz("axis+lu"),
@@ -149,7 +149,7 @@ function run(d) {
     if (new Set(samples.map((s) => s.x + "," + s.y)).size < 9) continue;
     const res = {};
     for (const [name, m] of Object.entries(METHODS)) {
-      const fit = m.fit(samples, W, H), r = { same: [], moved: [], clicks: [] };
+      const fit = m.fit(samples, W, H), r = { same: [], moved: [], clicks: [], stream: [] };
       for (const fr of pool) if (!used.has(fr)) r.same.push(deg(d, fit.predict(fr), fr));
       for (const dd of days) {
         if (dd === day) continue;
@@ -158,6 +158,8 @@ function run(d) {
         if (rows.length <= CLICKS + 5) continue;
         const P = fit.learn(rows.slice(0, CLICKS));
         rows.slice(CLICKS).forEach((fr) => r.clicks.push(deg(d, P(fr), fr)));
+        // streaming: every frame is predicted from the clicks before it (refit every 5)
+        if (STREAM) { let Ps = fit.predict; rows.forEach((fr, k) => { if (k >= CLICKS) r.stream.push(deg(d, Ps(fr), fr)); if (k % 5 === 4) Ps = fit.learn(rows.slice(0, k + 1)); }); }
       }
       res[name] = r;
     }
@@ -166,12 +168,18 @@ function run(d) {
   return null;
 }
 
-const subj = readdirSync(dir).filter((f) => /^p\d\d\.json$/.test(f)).map((f) => f.slice(0, 3)).sort();
+const subj = readdirSync(dir).filter((f) => /^p\d\d\.json$/.test(f)).map((f) => f.slice(0, 3)).sort()
+  .filter((x) => !process.env.SUBJ || process.env.SUBJ.split(",").includes(x));
+// tuning hooks (tune on some people, confirm on others): MAXP, RIDGE, HALF
+if (process.env.MAXP) core.RECAL.MAX_PAIRS = +process.env.MAXP;
+if (process.env.HALF) core.RECAL.HALF_LIFE = +process.env.HALF;
+if (process.env.RIDGE) core.HEAD.RIDGE = +process.env.RIDGE;
+if (process.env.ONLY) for (const k of Object.keys(METHODS)) if (!k.includes(process.env.ONLY)) delete METHODS[k];
 const all = {}, people = {};
 for (const s of subj) {
   const r = run(load(s)); if (!r) continue;
   for (const [m, v] of Object.entries(r.res)) {
-    all[m] ??= { same: [], moved: [], clicks: [] }; people[m] ??= [];
+    all[m] ??= { same: [], moved: [], clicks: [], stream: [] }; people[m] ??= [];
     for (const k in v) all[m][k].push(...v[k]);
     people[m].push(median(v.moved));
   }
@@ -180,8 +188,8 @@ const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 const f2 = (x) => x.toFixed(2);
 const rows = Object.entries(all).map(([m, v]) => [m, f2(mean(v.same)), f2(median(v.same)), f2(mean(v.moved)), f2(median(v.moved)),
   Math.round(refPx(median(v.moved))), f2(median(v.clicks)), Math.round(refPx(median(v.clicks))),
-  `${f2(Math.min(...people[m]))}–${f2(Math.max(...people[m]))}`]);
-const head = ["method", "same: mean °", "same: median °", "moved: mean °", "moved: median °", "moved: px*", "+20 clicks: median °", "+20 clicks: px*", "per-person median (moved)"];
+  `${f2(Math.min(...people[m]))}–${f2(Math.max(...people[m]))}`, v.stream.length ? f2(median(v.stream)) : "-", v.stream.length ? Math.round(refPx(median(v.stream))) : "-"]);
+const head = ["method", "same: mean °", "same: median °", "moved: mean °", "moved: median °", "moved: px*", "+20 clicks: median °", "+20 clicks: px*", "per-person median (moved)", "learning in use: median °", "learning in use: px*"];
 if (MD) {
   console.log(`| ${head.join(" | ")} |\n|${head.map(() => "---").join("|")}|`);
   for (const r of rows) console.log(`| ${r.join(" | ")} |`);

@@ -115,3 +115,173 @@ with the changes stashed); it is not caused by them.
 Also from the CI run: GazeCtl's own tiles (Menu, Pause, arrows) now win over page
 buttons underneath them. On Linux fonts, the demo's settings button sat under the Menu
 tile, and looking at Menu clicked it.
+
+## Round 8: prompt 7, selection speed (simulator, web SDK pipeline)
+
+New: `tools/sim.mjs fitts`, an ISO 9241-9 style task.
+- 9 targets on a ring; resting stares every 5 selections count false selections.
+- Same simulated eyes for every mode (2.73° error), 1.0 s dwell, 6 seeds.
+- "plain" = the target under the cursor only. This is how a product without snapping
+  behaves.
+
+| W×D px | plain: bits/s · wrong · missed · false/min | gazectl snap: bits/s · wrong · missed · false/min |
+|---|---|---|
+| 64×300 | 1.11 · 27% · 54% · 0.2 | 1.56 · 62% · 0% · 1.9 |
+| 96×300 | 0.88 · 39% · 19% · 0.5 | 1.34 · 64% · 0% · 2.0 |
+| 96×500 | 1.06 · 14% · 40% · 0.4 | 1.64 · 41% · 0% · 3.3 |
+| 128×500 | 0.94 · 23% · 20% · 0.5 | 1.42 · 35% · 0% · 3.9 |
+
+What the table shows:
+- Snapping gives about 45% more throughput and never leaves a target unreachable.
+- With targets this small and this close (about 100 px apart, smaller than the gaze
+  error), it picks the neighbour often.
+- That is the case the SDK handles with "Which one?" tiles (round 5: right link
+  16% → 70%), which this task leaves off.
+
+| tried | result | kept? |
+|---|---|---|
+| Bayesian target posterior (Gaussian on rectangle distance, leaky evidence) instead of the nearest target | wrong 62/64/41/35% → 51/38/30/34%, but missed up to 20% and false selections while resting up to +60% | no |
+| + dwell 0.7×/0.85× when the posterior is ≥ 0.97/0.85 | throughput −14%…+5%, false selections while resting +18…85% | no |
+| strict posterior (p ≥ 0.8 to fill the ring) | wrong 11–23%, but missed 8–75% | no |
+
+**Typing (unchanged from round 5):** the one-step group keyboard does 4.35 wpm, or 5.65
+wpm on repeated phrases, against 2.76 for a letter-per-key dwell keyboard.
+
+**Not tried this round:**
+- an on-device neural language model: none with a licence-clean, small enough model
+  was picked;
+- dwell-free swipe typing.
+
+**Product comparison:** Windows Eye Control and Tobii Dynavox publish no throughput or
+wpm figures that we could verify, so none are quoted. The "plain" mode stands in for
+a dwell-on-cursor default.
+
+## Round 9: prompt 9, calibration nobody notices
+
+| item | measured | result |
+|---|---|---|
+| "Follow the moving star": one 3:2 Lissajous loop over the screen in 20 s, each frame labelled with the star's position 0.1 s earlier (pursuit lag); cross-validation leaves out 12 path stretches | `tools/pursuit_eval.mjs` emulates the pursuit with the dataset's frames along the path (MPIIFaceGaze has no pursuit recordings), same number of frames as the dots: after moving 2.82° (dots) → **2.74°** (star); without the lag correction 2.76° | kept, now the default (`calibration: "dots"` for the old one) |
+| Time to productive, new user | 12 dots: 18.3 s of calibration; star: 21.5 s; end-to-end in a browser (model load, star, first gaze) 24.8 s | under the 30 s target; the star is not faster, it is the "game" the prompt asked for |
+| Silent calibration from use | already there: every confirmed click is a calibration point (round 4); in use the error falls to 2.57° (docs/BENCHMARK.md) | kept |
+| 3-second re-aim when drift is detected | measured in round 4: a one-dot re-aim did not beat learning from clicks | not added |
+
+Caveat: the star's accuracy is from an emulation. Real smooth pursuit has catch-up
+saccades and a gain below 1. A live check (the usability study) should confirm it
+before the dots are retired for good.
+
+## Round 10: prompt 10, Talk (AAC) in the web SDK
+
+The menu has a new **Talk** page:
+- phrase boards (Needs, Feelings, Talk) with symbols, in EN / 中文 / Melayu / தமிழ்
+  (machine-drafted);
+- spoken by the device's own voices;
+- **Quick**: the most-used phrases, learned from use;
+- **Yes / No**: two half-screen tiles. A partner asks the questions out loud and the user
+  answers with them (partner-assisted scanning);
+- **Said before**: the last 50 things said.
+
+All of it stays on the device.
+
+`tools/sim.mjs talk`, 6 seeds, same simulated eyes:
+
+| mode | rate | errors |
+|---|---|---|
+| Phrase board (board, then phrase) | **34 words/min**, 5.0 s per phrase | 0.20 wrong phrases per phrase |
+| Quick page (used phrases) | **93 words/min**, 1.7 s | 0.26 |
+| for comparison: gaze keyboard (round 5) | 4.35 words/min | – |
+| Yes / No, normal tracking | 1.4 s per answer | 100% right |
+| Yes / No, 3× worse tracking | 1.4 s | **97% right** (board: 0.56 wrong per phrase) |
+
+- A wrong phrase is said 1 time in 5. The user can say the right one next, at about 5 s.
+  A confirm step would halve the rate, so it was not added.
+- With poor tracking, Yes / No is the mode to use.
+- Not done:
+  - neural on-device text-to-speech (it uses the system voices);
+  - symbol sets beyond emoji (licensed AAC symbol sets were not added).
+
+## Round 10b: prompt 8, works for everyone (tremor and nystagmus)
+
+`tools/sim.mjs shake`, 40 clicks per user on 8 buttons:
+
+| group | right | wrong | s per click |
+|---|---|---|---|
+| no shake | 90% | 10% | 1.66 |
+| tremor 5 Hz, 35 px | 83% | 17% | 1.61 |
+| strong tremor 6 Hz, 60 px | 87% | 13% | 1.70 |
+| nystagmus 3 Hz, 70 px | 87% | 13% | 1.71 |
+
+- The worst group is 8 points below the best: well inside the prompt's "no group more
+  than 25% worse".
+- Widening the filters for shaky users (median 15, fixation radius 2.5× the shake) was
+  tried. It made every group worse (right 80–83%), so it was dropped.
+
+## Round 11: prompt 11, control everything (desktop)
+
+**Smart home** (`gazectl/homeassistant.py`), through Home Assistant's own local REST API:
+- Opt-in: a caregiver sets the address, a token and the allowed devices.
+- Addresses off this network are refused.
+- Locks and alarms are risky tiles, so they need Confirm. Undo switches the last device
+  back.
+- Tests use a fake Home Assistant. No real home was contacted.
+
+**Game keys** panel: arrows (repeat while looked at), Space, Enter and Esc, as virtual
+keys for games and slideshows.
+
+Already in place:
+- the extension works on all sites;
+- UI Automation targets;
+- the Android accessibility service.
+
+Not done: a phone/desktop handoff (it needs two devices to test).
+
+## Round 12: prompt 12, trust and proof
+
+Docs:
+- `docs/THREAT_MODEL.md` (10 threats and what stops each);
+- `docs/EVALUATION.md` (methods, numbers, limits);
+- `docs/study/PROTOCOL.md` and `CONSENT.md` (2-week remote study, **not run**).
+
+Desktop caregiver page:
+- caregiver PIN (salted PBKDF2; the PIN itself is never stored);
+- origin allowlist for the gaze stream;
+- smart-home fields.
+
+Already in place:
+- signed-update checks;
+- the privacy page with the data-flow diagram.
+
+Reproducible builds are not proven: PyInstaller stamps the build time.
+
+## Round 10c: prompt 8, works for everyone (camera conditions)
+
+MPIIFaceGaze p10–p14 (500 frames each).
+- Calibrated on clean frames of the main day, tested on the other days with the change
+  applied.
+- Median error of the default eye model, with the iris-only model in brackets.
+- `tools/dataset_extract.py --perturb ...`, `tools/dataset_eval.py --perturb ...`.
+
+| condition | face not found | error |
+|---|---|---|
+| clean | 0.7% | 3.7° (4.7°) |
+| dark (half light) | 0.7% | 3.8° |
+| dim room at night (¼ light + sensor noise) | 13.2% | 4.9° (5.7°) |
+| 10% of face covered | 3.0% | 4.5° |
+| one eye covered (patch, closed, lost) | 1.8% | 6.3° (7.3°) |
+| heavy synthetic glasses glare on both eyes | 2.1% | 9.7° (13.0°) |
+| **lying on one side (face turned 90°)** | 15.1% | **24.2° → 3.8°** with auto-rotation (kept) |
+
+- **Kept: auto-rotation (desktop tracker).**
+  - When the eye line is more than 60° from level, the frame is turned in quarter turns
+    until the face is upright.
+  - After 2 s with no face, it tries the next quarter turn.
+  - Normal head roll (under 60°) never flips it.
+- Glare: the synthetic glare covers the whole iris, so it is a worst case. Real glare in
+  MPIIFaceGaze made no difference (round 15).
+- Not fixed:
+  - one eye: the eye model uses both eyes; a one-eye mode needs retraining;
+  - the dim room: the light warning already tells the user to add light.
+- Prompt 8 groups not testable offline:
+  - skin tone, age, glasses, ptosis, strabismus (no licence-clean labelled data);
+  - children.
+
+  They are in the usability study (docs/study).

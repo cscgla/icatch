@@ -1,19 +1,17 @@
 # Release 0.7.0: ready to publish (nothing has been published)
 
+**The owner decided not to publish (2026-12-09).** The steps below stay prepared.
+
 Everything below is prepared and checked locally. **Each step makes something public or
 sends it to a store, so each needs the owner's yes.**
 
-## Blocker: licence (undecided)
-There is no LICENSE file, and the npm package has no `license` field. Pick one before
-anything goes public:
-- The **desktop app uses PyQt6, which is GPL v3** (or a commercial Riverbank licence). A
-  desktop build given to others must then be GPL v3, or the team buys the commercial
-  PyQt licence, or the UI moves to PySide6 (LGPL).
-- The web SDK, the Android app and gazecore don't use PyQt. They can take any licence
-  that is compatible with their dependencies: MediaPipe and onnxruntime are Apache-2.0
-  and MIT, and BlazeGaze is MIT.
-- MPIIFaceGaze (CC BY-NC-SA) is used only for offline measurement. It is not in the repo
-  or any build.
+## Licence: MIT (decided)
+- The whole project is MIT (`LICENSE`). The desktop app moved from PyQt6 (GPL) to
+  PySide6 (LGPL-3.0): 114 tests pass, and the rebuilt exe's self-test passes.
+- The Qt/PySide6 libraries ship as separate files in the app folder, which is what the
+  LGPL asks for.
+- No GPL code anywhere. MPIIFaceGaze (CC BY-NC-SA) is used only offline; it is not in
+  the repo or any build.
 
 ## What would go public, step by step
 

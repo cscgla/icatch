@@ -10,6 +10,7 @@
 import { t, t as tr, t as t_, setLang, getLang } from "./i18n.js";
 import { report } from "./metrics.js";
 import * as care from "./caregiver.js";
+import * as aac from "./aac.js";
 
 // Users who asked their system for less motion get instant scrolls instead of smooth ones.
 const smooth = () => (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -38,8 +39,6 @@ const DEFAULTS = {
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
-  controls: null,               // an element to hold Pause, Menu and ▲ ▼ (instead of fixed at the screen edge)
-  menu: null,                   // ids of the menu tiles to show (MENU_IDS); null = all
   // Desktop features on the web, each measured with tools/sim.mjs (docs/IMPROVEMENTS.md):
   confirmRisky: true,           // Pay/Send/Delete... ask Confirm / Cancel (false pays 0.73 -> 0 /min)
   picker: true,                 // links too close together: "Which one?" big tiles (right 16% -> 70%)
@@ -50,7 +49,8 @@ const DEFAULTS = {
   workerPath: "/gazectl/gazectl-worker.js",
   fatigue: true,
   emergency: true,
-  tutorial: true,               // after the first calibration: accuracy grade + a 3-target practice              // "Call for help" menu tile: loud alert on screen + speech, and an "emergency" event                // tired eyes: slower selection + suggest a break (core.js FatigueMonitor)
+  tutorial: true,
+  calibration: "pursuit",       // "pursuit": follow a moving star for 20 s; "dots": 12 dots (18 s)               // after the first calibration: accuracy grade + a 3-target practice              // "Call for help" menu tile: loud alert on screen + speech, and an "emergency" event                // tired eyes: slower selection + suggest a break (core.js FatigueMonitor)
   metricsUrl: null,             // opt-in anonymous accuracy numbers (src/metrics.js); also needs the user's consent
   lang: null,                   // "en" | "zh" | "ms" | "ta"; default: the page's <html lang>, else the browser's
 };
@@ -70,9 +70,6 @@ export const CONTROLS = [
   ["Face not seen (left the camera)", "Nothing can be clicked until your face is back."],
   ["Press Esc three times (keyboard)", "Turns eye control off at once and releases the camera."],
 ];
-
-/** The menu's tiles, in order: the ids option `menu` takes. */
-export const MENU_IDS = ["back", "reading", "forward", "top", "end", "arrows", "slower", "faster", "recalibrate", "controls", "pause", "off", "close"];
 
 class Emitter {
   constructor() { this.h = {}; }
@@ -177,10 +174,7 @@ class GazeCtlImpl extends Emitter {
       if (src === "camera" && !this.cal) await this.calibrate();
       else this._set("on");
     } catch (e) {
-      // Cancelled, or failed after a newer disable()/enable() took over: disable() already
-      // released this start-up's camera and UI, and a newer enable() (React's dev double
-      // effect, quick off/on) now owns the shared fields, so tear down only if nothing does.
-      if (e === CANCELLED || gen !== this._gen) { if (this.state === "off") this._teardown(); return this.state; }
+      if (e === CANCELLED) { this._teardown(); return this.state; }   // disable() already reported "off"
       this._teardown();
       this._set("error", { error: e.message || String(e) });
       throw e;
@@ -250,7 +244,6 @@ class GazeCtlImpl extends Emitter {
     const v = (this.video = document.createElement("video"));
     v.muted = true; v.playsInline = true; v.srcObject = this.stream;
     await v.play();
-    if (gen !== this._gen) throw CANCELLED;   // disable() stopped this stream meanwhile
     // Camera unplugged or permission revoked: say so, and come back by itself when a
     // camera appears again (devicechange) instead of leaving a dead cursor on screen.
     stream.getVideoTracks()[0]?.addEventListener("ended", () => {
@@ -413,6 +406,30 @@ class GazeCtlImpl extends Emitter {
     say(); clearInterval(this._sosT); this._sosT = setInterval(say, 4000);
     this.openPanel("I need help", [[{ label: "I'm OK", run: () => clearInterval(this._sosT) }]], { cls: "gz-sos" });
     setTimeout(() => clearInterval(this._sosT), 120000);   // speech stops after 2 min; the alert stays
+  }
+
+  /** Talk (AAC): phrase boards that speak, Quick (most used), Yes / No, History.
+   *  page: "home" | a board name | "quick" | "yesno" | "history". */
+  openTalk(page = "home") {
+    const L = getLang(), home = { label: "Back", keep: true, run: () => this.openTalk() }, close = { label: "Close" };
+    const speak = (row) => ({ label: `${row[0]} ${aac.phrase(row, L)}`, keep: true, run: () => { const said = aac.say(row, L); this._announce(said); this.openTalk(page); } });
+    if (page === "yesno") {
+      // two half-screen tiles: usable with very poor accuracy
+      const yn = (w) => ({ label: w, cls: "gz-yn", keep: true, run: () => { aac.say(t_(w), L); this.openTalk("yesno"); } });
+      return this.openPanel("Yes / No", [[yn("Yes"), yn("No")], [home, close]], { cls: "gz-ynpage" });
+    }
+    if (page === "history") {
+      const h = aac.history().slice(0, 8).map((e) => ({ label: e.text, keep: true, run: () => { aac.say(e.text, L); this.openTalk("history"); } }));
+      return this.openPanel("Said before", [h.length ? h : [{ label: "Nothing yet", keep: true, run: () => {} }], [home, close]]);
+    }
+    if (page === "quick" || aac.BOARDS[page]) {
+      const rows = page === "quick" ? aac.quick() : aac.BOARDS[page];
+      const tiles = rows.length ? rows.map(speak) : [{ label: "Nothing yet", keep: true, run: () => {} }];
+      return this.openPanel(page === "quick" ? "Quick" : page, [tiles, [home, close]]);
+    }
+    const go = (p) => ({ label: p, keep: true, run: () => this.openTalk(p) });
+    return this.openPanel("Talk", [[go("quick"), ...Object.keys(aac.BOARDS).map(go)], [go("yesno"), go("history"), close]]
+      .map((r) => r.map((it) => ({ ...it, label: { quick: "Quick", yesno: "Yes / No", history: "Said before" }[it.label] ?? it.label }))));
   }
 
   /** First-run tutorial and the menu's Practice: the accuracy as a plain grade, then three
@@ -618,29 +635,10 @@ class GazeCtlImpl extends Emitter {
   }
 
   // ---------------------------------------------------------- menu
-  /** Everything else a mouse or keyboard would do, as big gaze tiles. Option `menu` (a list
-   *  of the ids below, see MENU_IDS) keeps only those tiles, e.g. when the page offers
-   *  the same setting itself. */
+  /** Everything else a mouse or keyboard would do, as big gaze tiles. */
   menuItems() {
-    const se = document.scrollingElement, only = this.opts.menu;
+    const se = document.scrollingElement;
     return [
-<<<<<<< HEAD
-      ["back", "Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
-      ["reading", this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
-      ["forward", "Forward", () => history.forward()],
-      ["top", "Top of page", () => se.scrollTo({ top: 0, behavior: smooth() })],
-      ["end", "End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: smooth() })],
-      ["arrows", this.stripEl?.hidden ? "Show scroll arrows" : "Hide scroll arrows", () => { this.opts.scrollStrip = !!this.stripEl.hidden; this.stripEl.hidden = !this.opts.scrollStrip; }],
-      ["slower", "Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
-      ["faster", "Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
-      ["recalibrate", "Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
-      ["controls", "Controls", () => this.openMenu("controls"), false, true],
-      ["pause", "Pause eye control", () => this.pause()],
-      ["off", "Turn eye control off", () => this.disable()],
-      ["close", "Close menu", () => {}],
-    ].filter((i) => !i[3] && (!only || only.includes(i[0])))
-      .map(([id, label, run, , keep, suffix]) => ({ id, label, run, keep, suffix }));
-=======
       ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
       [this.reader?.on ? "Reading mode off" : "Reading mode on", () => this._setReading(!this.reader?.on)],
       ["Forward", () => history.forward()],
@@ -650,6 +648,7 @@ class GazeCtlImpl extends Emitter {
       ["Slower", () => this._setDwell(+0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
       ["Faster", () => this._setDwell(-0.3), false, false, ` (${this.dwell?.dwellS.toFixed(1)} s)`],
       ["Recalibrate", () => this.calibrate(), this.source !== "camera" && this.source !== "desktop"],
+      ["Talk", () => this.openTalk(), false, true],
       ["Practice", () => this.practice(), false, true],
       ["Controls", () => this.openMenu("controls"), false, true],
       ["Call for help", () => this.openPanel("Call for help?", [[{ label: `${t_("Confirm")}: ${t_("Call for help")}`, run: () => this.emergency() }, { label: "Cancel" }]]), !this.opts.emergency, true],
@@ -657,7 +656,6 @@ class GazeCtlImpl extends Emitter {
       ["Turn eye control off", () => this.disable()],
       ["Close menu", () => {}],
     ].filter((i) => !i[2]).map(([label, run, , keep, suffix]) => ({ label, run, keep, suffix }));
->>>>>>> a1cc65d35792ace700c436ad000a842162f381b6
   }
 
   /** Reading mode (desktop #11, sim: 15.4 s of not-reading per 120 lines -> 0): the page
@@ -724,7 +722,8 @@ class GazeCtlImpl extends Emitter {
     const layer = document.createElement("div");
     layer.dataset.gazectlUi = "";
     layer.style.cssText = "position:fixed;inset:0;z-index:2147483646;background:rgba(10,12,20,.92);color:#fff;font:600 22px system-ui;display:flex;align-items:center;justify-content:center;text-align:center";
-    layer.innerHTML = `<p style="max-width:28em">${t("Look at each dot until it disappears.")}<br><small style="font-weight:400">${t("Keep your head still and comfortable. Esc three times turns eye control off.")}</small></p>`;
+    const pursuit = this.opts.calibration !== "dots";
+    layer.innerHTML = `<p style="max-width:28em">${t(pursuit ? "Follow the star with your eyes." : "Look at each dot until it disappears.")}<br><small style="font-weight:400">${t("Keep your head still and comfortable. Esc three times turns eye control off.")}</small></p>`;
     const dot = document.createElement("div");
     dot.style.cssText = "position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ffd400;box-shadow:0 0 0 6px rgba(255,212,0,.35);transition:transform .9s ease-in";
     layer.append(dot); document.body.append(layer);
@@ -735,7 +734,23 @@ class GazeCtlImpl extends Emitter {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(1500);
     layer.querySelector("p").style.opacity = "0.25";
-    for (const p of pts) {
+    if (pursuit) {
+      // Moving star (prompt 9): one 3:2 Lissajous loop over the screen in 20 s. Each frame
+      // is labelled with where the star was 0.1 s before (smooth pursuit lags about that).
+      // Offline (tools/pursuit_eval.mjs) it matches the dots: 2.74 vs 2.82 deg after moving.
+      const DUR = 20, LAG = 0.1, at = (u) => ({ x: innerWidth * (0.5 + 0.42 * Math.sin(2 * Math.PI * 3 * u)), y: innerHeight * (0.5 + 0.42 * Math.sin(2 * Math.PI * 2 * u + Math.PI / 2)) });
+      dot.textContent = "★"; dot.style.cssText += ";background:none;box-shadow:none;color:#ffd400;font:40px/28px system-ui;text-align:center;transition:none";
+      const p0 = at(0); dot.style.left = p0.x + "px"; dot.style.top = p0.y + "px";
+      await wait(1000);                                  // eyes find the star before it moves
+      const t0 = performance.now();
+      for (let u = 0; u < 1; u = (performance.now() - t0) / 1000 / DUR) {
+        if (this.state !== "calibrating") return;
+        const p = at(u); dot.style.left = p.x + "px"; dot.style.top = p.y + "px";
+        if (this.lastFeat && u * DUR > 0.5) { const q = at(u - LAG / DUR); samples.push({ f: this.lastFeat, x: q.x, y: q.y, g: "s" + Math.floor(u * 12) }); }
+        await wait(33);
+      }
+    }
+    for (const p of pursuit ? [] : pts) {
       if (this.state !== "calibrating") return;
       dot.style.transition = "none"; dot.style.transform = "scale(1)";
       dot.style.left = p.x + "px"; dot.style.top = p.y + "px";
@@ -755,7 +770,7 @@ class GazeCtlImpl extends Emitter {
       localStorage.setItem(CAL, JSON.stringify(this.cal));
       if (firstTime && this.opts.tutorial) setTimeout(() => this.state === "on" && this.practice({ intro: true }), 300);
       // the personal head starts from 8 frames per dot, as measured (desktop personal.py)
-      const per = {}; for (const s of samples) if (s.f.hid) (per[s.x + "," + s.y] ||= []).push(s);
+      const per = {}; for (const s of samples) if (s.f.hid) (per[s.g ?? s.x + "," + s.y] ||= []).push(s);
       this._loadLearned();
       this.head.setCalibration(Object.values(per).flatMap((a) => a.slice(-8)).map((s) => ({ h: s.f.hid, raw: this.cal.predict(s.f), t: { x: s.x, y: s.y } })));
       this._saveLearned();
@@ -807,13 +822,11 @@ class GazeCtlImpl extends Emitter {
         .gz-hot{outline:4px solid #00e676 !important;outline-offset:2px !important}
         [data-gazectl-ui] .gz-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483645;max-width:min(90vw,40em);padding:14px 20px;border-radius:14px;background:#1d2b4f;color:#fff;font:600 20px/1.35 system-ui;pointer-events:none;box-shadow:0 4px 20px #0006}
         [data-gazectl-ui] .gz-toast[hidden]{display:none}
+        [data-gazectl-ui] .gz-ynpage .gz-tiles:first-of-type{grid-template-columns:1fr 1fr}
+        [data-gazectl-ui] .gz-tiles button.gz-yn{min-height:52vh;font-size:clamp(40px,9vh,96px)}
         [data-gazectl-ui] .gz-menu.gz-sos{background:#b00020} [data-gazectl-ui] .gz-sos h2{font-size:64px;text-align:center;margin:12vh 0 6vh}
         [data-gazectl-ui].gz-rtl .gz-top{right:auto;left:12px;flex-direction:row-reverse}
         [data-gazectl-ui].gz-rtl .gz-strip{right:auto;left:12px} [data-gazectl-ui].gz-rtl .gz-menu{direction:rtl} [data-gazectl-ui].gz-rtl .gz-menu th,[data-gazectl-ui].gz-rtl .gz-menu td{text-align:right}
-        [data-gazectl-ui].gz-docked,[data-gazectl-ui].gz-docked .gz-strip{display:contents}
-        [data-gazectl-ui].gz-docked .gz-pause,[data-gazectl-ui].gz-docked .gz-menubtn,[data-gazectl-ui].gz-docked .gz-strip button{position:static;transform:none;min-width:0;min-height:0;width:100%;height:100%;padding:8px;font-size:18px}
-        [data-gazectl-ui].gz-docked .gz-strip button{font-size:32px}
-        [data-gazectl-ui].gz-docked [hidden]{display:none !important}
         @media (prefers-reduced-motion: reduce){[data-gazectl-ui] *{transition:none !important;animation:none !important}}
       </style>`;
     // Right-to-left pages: the controls move to the left edge, where such a page's own
@@ -832,14 +845,6 @@ class GazeCtlImpl extends Emitter {
     this.upEl.onclick = () => this.scroll(-1); this.downEl.onclick = () => this.scroll(1);
     // option scrollStrip: false hides it for pages that never scroll
     this.stripEl.hidden = this.opts.scrollStrip === false;
-    // option controls: Pause, Menu and ▲ ▼ go into the page's element (its layout places
-    // them; each fills its grid or flex cell) instead of fixed at the screen edge.
-    if (this.opts.controls) {
-      const dock = (this.dock = document.createElement("div"));
-      dock.dataset.gazectlUi = ""; dock.className = "gz-docked";
-      dock.append(this.pauseEl, this.menuBtn, this.stripEl);
-      this.opts.controls.append(dock);
-    }
     this._offState = this.on("state", ({ state }) => {
       if (!this.pauseEl) return;
       this.stripEl.hidden = state === "paused" || this.opts.scrollStrip === false;
@@ -875,12 +880,8 @@ class GazeCtlImpl extends Emitter {
     this.stream?.getTracks().forEach((t) => t.stop()); this.stream = null; this.video = null;
     try { this.ws?.close(); } catch {} this.ws = null;
     this.hotEl?.classList.remove("gz-hot"); this.hotEl = null;
-<<<<<<< HEAD
-    this._offState?.(); this.ui?.remove(); this.dock?.remove(); this.dock = null; this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = null;
-=======
     this._offState?.(); this.ui?.remove(); this.ui = this.cursor = this.pauseEl = this.stripEl = this.upEl = this.downEl = this.menuBtn = this.toastEl = null;
     this.fatigue = null; this._fatigueSlow = 0;   // a new session gets a new baseline
->>>>>>> a1cc65d35792ace700c436ad000a842162f381b6
     this.menuEl = null; this.menu = null;
     this.calLayer?.remove(); this.calLayer = null;
     this.snapped = null; this.gaze = null; this.dwell = null; this.source = null;

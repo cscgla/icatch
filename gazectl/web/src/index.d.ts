@@ -1,8 +1,4 @@
 export type GazeState = "off" | "starting" | "calibrating" | "on" | "paused" | "reconnecting" | "error";
-/** The gaze menu's tiles (Back, Reading mode, Forward, Top of page, End of page, Show/hide
- *  scroll arrows, Slower, Faster, Recalibrate, Controls, Pause, Turn off, Close menu). */
-export type MenuId = "back" | "reading" | "forward" | "top" | "end" | "arrows" | "slower" | "faster"
-  | "recalibrate" | "controls" | "pause" | "off" | "close";
 export interface StateEvent { state: GazeState; source: "camera" | "desktop" | null; error?: string; accuracyPx?: number }
 export interface GazeOptions {
   /** "auto": the gazectl desktop app's stream if it is running, else this camera. */
@@ -17,12 +13,6 @@ export interface GazeOptions {
   confirmRisky?: boolean; picker?: boolean; keyboard?: boolean; reading?: boolean; speak?: boolean;
   /** Show the ▲ ▼ scroll tiles at the right edge (default true). */
   scrollStrip?: boolean;
-  /** An element to hold the Pause, Menu and ▲ ▼ tiles, in that order, instead of fixed at
-   *  the screen edge (default null). The element lays them out: each fills its grid or flex
-   *  cell. Set it before enable(); the tiles leave it again on disable(). */
-  controls?: HTMLElement | null;
-  /** The menu tiles to show, by id (default null: all of them). */
-  menu?: MenuId[] | null;
   /** Run the tracker in a Web Worker (default true) loaded from workerPath
    *  (default "/gazectl/gazectl-worker.js", copied there by copy-assets). */
   worker?: boolean; workerPath?: string;
@@ -37,6 +27,8 @@ export interface GazeOptions {
   emergency?: boolean;
   /** After the first calibration: accuracy grade and a 3-target practice (default true). */
   tutorial?: boolean;
+  /** "pursuit" (default): follow a moving star for 20 s. "dots": 12 dots, about 18 s. */
+  calibration?: "pursuit" | "dots";
 }
 export interface GazeCtlApi {
   readonly state: GazeState;
@@ -64,6 +56,8 @@ export interface GazeCtlApi {
   emergency(): void;
   /** Accuracy grade and a 3-target practice (also in the menu as Practice). */
   practice(): void;
+  /** Talk (AAC): phrase boards that speak, Quick, Yes / No, Said before. */
+  openTalk(page?: string): void;
 }
 export const GazeCtl: GazeCtlApi;
 /** Caregiver view data, kept on this device: use per day and accuracy per calibration. */
@@ -76,7 +70,5 @@ export function importSettings(code: string): string[];
 export const VERSION: string;
 /** [eye movement, what happens] rows, as shown on the Controls page. */
 export const CONTROLS: Array<[string, string]>;
-/** Every menu tile id, in menu order. */
-export const MENU_IDS: MenuId[];
 export class GazeCtlToggle extends HTMLElement { toggle(): Promise<void> }
 export function collectTargets(root?: ParentNode): Array<{ el: Element; x: number; y: number; w: number; h: number; label: string; risky: boolean }>;

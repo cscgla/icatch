@@ -116,14 +116,16 @@ export class Calibration {
       ridgeAxis(samples.map((s) => colsY(s.f, model)), samples.map((s) => s.y), lam), NaN, NaN, model);
   }
 
-  /** Leave-one-dot-out error of each dot (median gaze vs the dot), fitted without it. */
+  /** Leave-one-dot-out error of each dot (median gaze vs the dot), fitted without it.
+   *  Moving-star samples carry a group g (a stretch of the path) and each its own target:
+   *  a group is left out together, and its error is the median of its residuals. */
   static heldOut(samples, lam, model = "axis") {
-    const key = (s) => `${s.x},${s.y}`, dots = [...new Set(samples.map(key))];
+    const key = (s) => s.g ?? `${s.x},${s.y}`, dots = [...new Set(samples.map(key))];
     if (dots.length < 4) return [];
     return dots.map((d) => {
       const test = samples.filter((s) => key(s) === d), cal = Calibration.fitLam(samples.filter((s) => key(s) !== d), lam, model);
-      const ps = test.map((s) => cal.predict(s.f));
-      return Math.hypot(median(ps.map((p) => p.x)) - test[0].x, median(ps.map((p) => p.y)) - test[0].y);
+      const r = test.map((s) => { const p = cal.predict(s.f); return [p.x - s.x, p.y - s.y]; });
+      return Math.hypot(median(r.map((v) => v[0])), median(r.map((v) => v[1])));
     });
   }
 
@@ -379,3 +381,5 @@ export class FatigueMonitor {
   }
   blink(t) { this.blinks.push(t); if (this.blinks.length > 400) this.blinks.shift(); }
 }
+
+

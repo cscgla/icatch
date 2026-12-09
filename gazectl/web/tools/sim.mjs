@@ -25,6 +25,7 @@ class Session {
     this.t = 0; this.gaze = { x: W / 2, y: H / 2 };
     this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(dwellS); this.snapped = null;
     this.jit = 1;   // jitter multiplier (fatigue sim)
+    this.shake = null;   // (t) -> {x, y} extra movement (tremor / nystagmus sim)
   }
   aim(p) {
     const g = () => gauss(this.r), s = this.sys;
@@ -32,18 +33,19 @@ class Session {
   }
   /** Look at point p (intended) until a selection happens or giveUp s pass.
    *  -> {hit, dt} (hit null on timeout). radius: snap radius (the SDK uses cvPx). */
-  lookAt(p, tiles, { radius = 111, giveUp = GIVEUP_S, onFrame } = {}) {
+  lookAt(p, tiles, { radius = 111, giveUp = GIVEUP_S, onFrame, select } = {}) {
     const t0 = this.t; let land = this.aim(p), from = { ...this.gaze }, start = this.t, reaim = this.t + REAIM_S;
     this.dwell.reset();
     while (this.t - t0 < giveUp) {
       this.t += DT;
       if (this.t > reaim) { from = { ...this.gaze }; land = this.aim(p); start = this.t; reaim = this.t + REAIM_S; }
       const k = Math.min(1, (this.t - start) / 0.15);
-      this.gaze = { x: from.x + (land.x - from.x) * k + gauss(this.r) * JIT * this.jit, y: from.y + (land.y - from.y) * k + gauss(this.r) * JIT * this.jit };
+      const sh = this.shake ? this.shake(this.t) : { x: 0, y: 0 };
+      this.gaze = { x: from.x + (land.x - from.x) * k + gauss(this.r) * JIT * this.jit + sh.x, y: from.y + (land.y - from.y) * k + gauss(this.r) * JIT * this.jit + sh.y };
       const m = this.med.push(this.gaze.x, this.gaze.y), c = this.fix.update(m.x, m.y, this.t);
       onFrame?.(c, this.t, this.fix.fixating, this.gaze);
       const ts = tiles();
-      this.snapped = snap(c.x, c.y, ts, radius, this.snapped);
+      this.snapped = select ? select(c, ts, this.fix.fixating) : snap(c.x, c.y, ts, radius, this.snapped);
       const hit = this.dwell.update(this.t, this.snapped, c.x, c.y, this.fix.fixating);
       if (hit) return { hit, dt: this.t - t0 };
     }
@@ -244,6 +246,82 @@ function fatigue(mode, seed) {
   return { falsePerMinTired: st.falseTired / 15, sPerClickTired: st.tTired / Math.max(1, st.okTired), detectMin: st.detectAt ?? -1 };
 }
 
+// ---------------------------------------------------------------- Fitts' law (prompt 7)
+// ISO 9241-9 style: 9 square targets on a ring of diameter D, selected in the standard
+// across-the-ring order; every 5 selections the eyes rest 4 s on a random spot (thinking),
+// where any selection is a false one. Throughput = log2(D/W + 1) / movement time,
+// averaged over correct selections (nominal width; errors counted separately).
+// Modes, all 1.0 s dwell and the same simulated eyes:
+//   plain   - the target under the smoothed cursor only (a typical product default: no
+//             snapping, so the ring only fills while the cursor is on the target)
+//   snap    - gazectl now: nearest target within the gaze error, hysteresis, smart cancel
+function fitts(mode, seed, Wt, D) {
+  const s = new Session(seed), r = s.r, n = 9, cx = W / 2, cy = H / 2;
+  const ring = Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n; return { id: "t" + i, label: "t", x: cx + (D / 2) * Math.sin(a) - Wt / 2, y: cy - (D / 2) * Math.cos(a) - Wt / 2, w: Wt, h: Wt }; });
+  // (a Bayesian target posterior with confidence-scaled dwell was tried here and dropped:
+  // docs/IMPROVEMENTS.md, round 8)
+  const select = mode === "plain" ? (c, ts) => ts.find((t) => c.x >= t.x && c.x <= t.x + t.w && c.y >= t.y && c.y <= t.y + t.h) ?? null : undefined;
+  const ID = Math.log2(D / Wt + 1); let tp = [], wrong = 0, miss = 0, falseSel = 0, k = 0;
+  for (let trial = 0; trial < 45; trial++) {
+    k = (k + 4) % n; const want = ring[k], t0 = s.t;
+    const { hit } = s.lookAt(centre(want), () => ring, { select, giveUp: 8 });
+    if (!hit) miss++; else if (hit.id === want.id) tp.push(ID / (s.t - t0)); else { wrong++; s.idle(1.0); }
+    if (trial % 5 === 4) { const { hit: h } = s.lookAt({ x: 100 + r() * (W - 200), y: 100 + r() * (H - 200) }, () => ring, { select, giveUp: 4 }); if (h) falseSel++; }
+  }
+  return { tpBits: avg(tp), errPct: (100 * wrong) / 45, missPct: (100 * miss) / 45, falsePerMin: falseSel / (s.t / 60) };
+}
+
+// ---------------------------------------------------------------- tremor / nystagmus (prompt 8)
+// The 8-button page; 40 intended clicks + resting stares as in the fatigue sim. Groups:
+//   none, tremor (5 Hz, 35 px both axes), strong tremor (6 Hz, 60 px), nystagmus
+//   (horizontal sawtooth: 3 Hz, 70 px slow drift + fast return).
+// (Widening the filters for shaky users was tried and dropped: docs/IMPROVEMENTS.md round 10.)
+const SHAKES = {
+  none: null,
+  tremor: (t) => ({ x: 35 * Math.sin(2 * Math.PI * 5 * t), y: 35 * Math.sin(2 * Math.PI * 5 * t + 1.3) }),
+  "strong tremor": (t) => ({ x: 60 * Math.sin(2 * Math.PI * 6 * t), y: 60 * Math.sin(2 * Math.PI * 6 * t + 0.9) }),
+  nystagmus: (t) => ({ x: 70 * (((t * 3) % 1) - 0.5) * 2, y: 0 }),
+};
+function shake(group, mode, seed) {
+  const s = new Session(seed), r = s.r; s.shake = SHAKES[group];
+  const page = Array.from({ length: 8 }, (_, i) => ({ id: "b" + i, label: "b", x: 120 + (i % 4) * 270, y: 200 + Math.floor(i / 4) * 300, w: 220, h: 90 }));
+  let ok = 0, wrong = 0, miss = 0, falseSel = 0, tOk = 0;
+  for (let k = 0; k < 40; k++) {
+    const want = page[Math.floor(r() * 8)], t0 = s.t, { hit } = s.lookAt(centre(want), () => page, { giveUp: 8 });
+    if (!hit) miss++; else if (hit.id === want.id) { ok++; tOk += s.t - t0; } else { wrong++; s.idle(1); }
+    if (k % 6 === 5) { const { hit: h } = s.lookAt({ x: 100 + r() * (W - 200), y: 150 + r() * (H - 300) }, () => page, { giveUp: 4 }); if (h) falseSel++; }
+  }
+  return { okPct: (100 * ok) / 40, missPct: (100 * miss) / 40, wrongPct: (100 * wrong) / 40, sPerClick: tOk / Math.max(ok, 1), falsePerMin: falseSel / (s.t / 60) };
+}
+
+// ---------------------------------------------------------------- Talk / AAC (prompt 10)
+// The Talk panel: tiles in a 4-column grid over the screen (as the SDK lays them out).
+// An utterance = Back to Talk home (unless already there), the board, then the phrase:
+// up to 3 selections. Words per minute = words spoken / time; errors = a wrong phrase
+// spoken (the user then says it again). "quick": the phrase is on the Quick page
+// (learned from use). "yesno": answering a partner's yes/no question on two half-screen
+// tiles, with the tracking 3x worse than usual ("poor").
+function grid4(n, top = 90) { const cols = 4, rows = Math.ceil(n / cols), w = (W - 64 - 3 * 18) / cols, h = Math.min(150, (H - top - 40 - (rows - 1) * 18) / rows); return Array.from({ length: n }, (_, i) => ({ id: "g" + i, label: "g", x: 32 + (i % cols) * (w + 18), y: top + Math.floor(i / cols) * (h + 18), w, h })); }
+function talk(mode, seed, poor = false) {
+  const s = new Session(seed), r = s.r;
+  if (poor) { s.sys = { ...s.sys, ox: s.sys.ox * 3, oy: s.sys.oy * 3 }; }
+  const WORDS = [4, 3, 5, 4, 2, 3, 4, 4], home = grid4(7), board = grid4(10);
+  let words = 0, wrong = 0, said = 0, at = "home";
+  const pick = (tiles, i) => { const { hit } = s.lookAt(centre(tiles[i]), () => tiles); return hit?.id === tiles[i].id; };
+  if (mode === "yesno") {
+    const yn = [{ id: "y", label: "y", x: 32, y: 90, w: W / 2 - 41, h: H * 0.52 }, { id: "n", label: "n", x: W / 2 + 9, y: 90, w: W / 2 - 41, h: H * 0.52 }];
+    let ok = 0; for (let k = 0; k < 30; k++) { if (pick(yn, Math.floor(r() * 2))) ok++; s.idle(2); }
+    return { answersRightPct: (100 * ok) / 30, sPerAnswer: s.t / 30 - 2 };
+  }
+  for (let k = 0; k < 20; k++) {
+    const pi = Math.floor(r() * 8);
+    if (mode === "quick") { if (at !== "quick") { if (at !== "home") pick(board, 9); pick(home, 0); at = "quick"; } }
+    else { if (at !== "home") pick(board, 8); pick(home, 1 + Math.floor(r() * 3)); at = "board"; }
+    if (pick(board, pi)) { words += WORDS[pi]; said++; } else wrong++;
+  }
+  return { wpm: words / (s.t / 60), wrongPerUtterance: wrong / 20, sPerUtterance: s.t / 20 };
+}
+
 const what = process.argv[2], seeds = Array.from({ length: seedsArg }, (_, i) => i + 1);
 const mean = (fn) => { const rs = seeds.map(fn), o = {}; for (const k of Object.keys(rs[0])) o[k] = +avg(rs.map((x) => x[k])).toFixed(3); return o; };
 if (what === "risky") for (const m of ["2x", "confirm"]) console.log(m, mean((sd) => risky(m, sd)));
@@ -251,4 +329,7 @@ if (what === "zoom") for (const m of ["snap", "picker"]) console.log(m, mean((sd
 if (what === "keyboard") for (const [m, rep] of [["letters", false], ["onestep", false], ["letters", true], ["onestep", true]]) console.log(m, rep ? "repeat" : "new", mean((sd) => keyboard(m, sd, !process.env.NOLEARN, rep)));
 if (what === "reading") for (const m of ["strip", "reading"]) console.log(m, mean((sd) => reading(m, sd)));
 if (what === "fatigue") for (const m of ["fresh", "fixed", "adaptive"]) console.log(m, mean((sd) => fatigue(m, sd)));
+if (what === "fitts") for (const [Wt, D] of [[64, 300], [96, 300], [96, 500], [128, 500]]) for (const m of (process.env.MODES || "plain,snap").split(",")) console.log(`W ${Wt} D ${D}`, m.padEnd(12), mean((sd) => fitts(m, sd, Wt, D)));
+if (what === "shake") for (const g of Object.keys(SHAKES)) console.log(g.padEnd(14), JSON.stringify(mean((sd) => shake(g, "now", sd))));
+if (what === "talk") { for (const m of ["board", "quick"]) console.log(m, mean((sd) => talk(m, sd))); console.log("yesno normal", mean((sd) => talk("yesno", sd))); console.log("yesno poor", mean((sd) => talk("yesno", sd, true))); console.log("board poor", mean((sd) => talk("board", sd, true))); }
 if (what === "site") for (const [a, b] of [[1.0, 1.0], [1.3, 1.0], [1.0, 0.8], [1.3, 0.8]]) console.log(`dense ${a}s big ${b}s`, mean((sd) => site(a, b, sd)));

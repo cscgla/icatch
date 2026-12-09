@@ -119,3 +119,20 @@ test("Menu and Pause tiles never overlap, even with long translations", async ({
     await page.evaluate(() => GazeCtl.disable());
   }
 });
+
+test("Talk: a phrase is spoken and learned into Quick; Yes / No tiles fill half the screen", async ({ page }) => {
+  await on(page);
+  await page.evaluate(() => { window.spoken = []; speechSynthesis.speak = (u) => window.spoken.push([u.text, u.lang]); GazeCtl.openMenu(); });
+  await page.getByRole("button", { name: "Talk", exact: true }).click();
+  await page.getByRole("button", { name: "Needs" }).click();
+  await page.getByRole("button", { name: "💧 I am thirsty" }).click();
+  expect(await page.evaluate(() => window.spoken)).toEqual([["I am thirsty", "en-SG"]]);
+  expect(await audit(page, "[data-gazectl-ui]")).toEqual([]);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Quick" }).click();
+  await expect(page.getByRole("button", { name: "💧 I am thirsty" })).toBeVisible();
+  await page.evaluate(() => GazeCtl.openTalk("yesno"));
+  const yes = await page.getByRole("button", { name: "Yes", exact: true }).boundingBox();
+  expect(yes.height).toBeGreaterThan(page.viewportSize().height * 0.45);
+  expect(await audit(page, "[data-gazectl-ui]")).toEqual([]);
+});
