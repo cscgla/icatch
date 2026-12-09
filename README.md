@@ -39,14 +39,20 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 `gazectl/` is the eye-control engine (Windows desktop app, Android app, Chrome extension,
 and `gazectl/web`, the in-browser SDK). How the parts connect:
 
-- **/settings** shows the real **Eye control** switch (`<GazeCtlToggle restore />` from
-  `@gazectl/web/react`, a local dependency `file:gazectl/web`). Turning it on asks for the
-  camera, calibrates once, then the user selects buttons by looking at them. Video never
-  leaves the browser. Off: the switch, the Pause tile, or Esc three times.
-- **/emulator** uses `lib/gaze` (`GazeProvider`); its gazectl adapter talks to the desktop
-  app's local gaze stream `ws://127.0.0.1:8766/gaze`. Turn the stream on in the desktop app
-  with `"gaze_stream": true` in its `settings.json` (installed app: `%LOCALAPPDATA%\gazectl`; localhost pages are
-  allowed; add a deployed site to `"gaze_stream_origins"`).
+- **/emulator**: eye control is switched on in the **iCatch** app inside the phone
+  (`@gazectl/web`, a local dependency `file:gazectl/web`, wrapped by `lib/eye-control.ts`).
+  Turning it on asks for the camera, calibrates once, then the user selects buttons by
+  looking at them. Video never leaves the browser. Off: the iCatch button, the Pause tile,
+  or Esc three times. It only runs on `/emulator`: it turns off on leaving and comes back on
+  next visit if it was left on. What each iCatch setting does, and what's still to build:
+  [docs/gaze/ICATCH_SETTINGS.md](docs/gaze/ICATCH_SETTINGS.md).
+- If the gazectl desktop app's gaze stream (`ws://127.0.0.1:8766/gaze`) is running, it's
+  used instead of the browser camera. Turn it on in the desktop app with `"gaze_stream": true`
+  in its `settings.json` (installed app: `%LOCALAPPDATA%\gazectl`; localhost pages are allowed;
+  add a deployed site to `"gaze_stream_origins"`).
+- **/settings** is a demo placeholder of the iCatch settings screen: nothing on it works.
+- `lib/gaze` + `components/gaze` (the earlier desktop-only `GazeProvider` with the opt-in
+  dialog) are no longer used by any page.
 - `npm run dev` / `npm run build` first copy the tracker runtime and model into
   `public/gazectl/` (`npm run gazectl:assets`; ignored by git).
 

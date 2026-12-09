@@ -1,19 +1,14 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { useSuspendGazeCtl } from "@gazectl/web/react";
 import Image from "next/image";
 import Notch from "./notch";
 import FormApp from "../../components/form-app";
 import PayNowFlow from "../../components/payNowFlow";
 import SocialMediaApp from "../../components/socialMediaApp";
 import SettingsApp from "@/components/settings";
-import GazeDebugPanel from "@/components/gaze/GazeDebugPanel";
-import GazeNotice from "@/components/gaze/GazeNotice";
-import GazeOptInModal from "@/components/gaze/GazeOptInModal";
-import PhoneGazeLayer from "@/components/gaze/PhoneGazeLayer";
-import { GazeProvider } from "@/lib/gaze/GazeProvider";
-import { PointerContext, usePointerSource } from "@/lib/gaze/usePointerSource";
+import { useEmulatorEyeControl } from "@/lib/eye-control";
+import EmulatorIntro from "@/components/emulator-intro";
 
 type AppId = "forms" | "uogBank" | "socialMedia" | "settings";
 
@@ -294,58 +289,44 @@ function HomeScreen({ onOpen }: { onOpen: (id: AppId) => void }) {
 /* ------------------------------------------------------------------ */
 
 export default function EmulatorPage() {
-  // Gaze is scoped to /emulator: the provider mounts (and cleans up) with this page.
-  // The site-wide Eye control from /settings (gazectl/web) steps aside while this page
-  // is open, so there is never a second cursor or set of tiles; it comes back on leaving.
-  useSuspendGazeCtl();
-  return (
-    <GazeProvider>
-      <Emulator />
-      <GazeOptInModal />
-      <GazeNotice />
-      <GazeDebugPanel />
-    </GazeProvider>
-  );
-}
+  // Eye control (@gazectl/web) is scoped to /emulator: it is switched on and off in the
+  // iCatch app inside the phone, comes back on entering if it was left on, and turns off
+  // on leaving (see lib/eye-control.ts).
+  useEmulatorEyeControl();
 
-function Emulator() {
   // null = home screen; otherwise the id of the app open inside the phone.
   const [openApp, setOpenApp] = useState<AppId | null>(null);
-  // The phone frame is the gaze boundary: gaze only ever acts inside its screen.
-  const phoneRef = useRef<HTMLDivElement>(null);
-  const pointer = usePointerSource(phoneRef);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4">
-      <PointerContext.Provider value={pointer}>
-        {/* Phone frame */}
-        <div
-          ref={phoneRef}
-          data-phone-screen
-          className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl"
-        >
-          {openApp === "forms" ? (
-            <div className="h-full w-full bg-white">
-              <FormApp onExit={() => setOpenApp(null)} />
-            </div>
-          ) : openApp === "uogBank" ? (
-            <div className="h-full w-full bg-white">
-              <PayNowFlow onExit={() => setOpenApp(null)} />
-            </div>
-          ) : openApp === "socialMedia" ? (
-            <div className="h-full w-full bg-white">
-              <SocialMediaApp onExit={() => setOpenApp(null)} />
-            </div>
-          ) : openApp === "settings" ? (
-            <div className="h-full w-full bg-white">
-              <SettingsApp onExit={() => setOpenApp(null)} />
-            </div>
-          ) : (
-            <HomeScreen onOpen={setOpenApp} />
-          )}
-          <PhoneGazeLayer />
-        </div>
-      </PointerContext.Provider>
+      {/* First visit only: what this page is, and an offer to turn on eye control */}
+      <EmulatorIntro />
+
+      {/* Phone frame */}
+      <div
+        data-phone-screen
+        className="relative h-[760px] w-[380px] overflow-hidden rounded-[3rem] border-[10px] border-black bg-black shadow-2xl"
+      >
+        {openApp === "forms" ? (
+          <div className="h-full w-full bg-white">
+            <FormApp onExit={() => setOpenApp(null)} />
+          </div>
+        ) : openApp === "uogBank" ? (
+          <div className="h-full w-full bg-white">
+            <PayNowFlow onExit={() => setOpenApp(null)} />
+          </div>
+        ) : openApp === "socialMedia" ? (
+          <div className="h-full w-full bg-white">
+            <SocialMediaApp onExit={() => setOpenApp(null)} />
+          </div>
+        ) : openApp === "settings" ? (
+          <div className="h-full w-full bg-white">
+            <SettingsApp onExit={() => setOpenApp(null)} />
+          </div>
+        ) : (
+          <HomeScreen onOpen={setOpenApp} />
+        )}
+      </div>
     </div>
   );
 }

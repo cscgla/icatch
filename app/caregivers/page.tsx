@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import type { ReactNode } from "react";
-import { SafePayRing } from "@/components/home-mockups";
+import PersonaCard from "@/components/persona-card";
 import { HeroLead, HeroTitle, PhotoHero, heroButton } from "@/components/hero";
 import SetupChecklistCard from "@/components/setup-checklist";
 
@@ -176,38 +176,8 @@ export default function Caregivers() {
           </div>
         </section>
 
-        {/* Safe Pay Hold */}
-        <section id="safety" className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-7 rounded-3xl bg-navy px-6 py-8 text-white sm:gap-10 sm:rounded-[32px] sm:p-14">
-            <div className="flex min-w-0 flex-1 basis-[520px] flex-col items-start gap-4 sm:gap-5">
-              <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[40px] sm:tracking-[-0.025em]">
-                Safe Pay Hold protects their money
-              </h2>
-              <p className="max-w-[520px] text-[17px] leading-relaxed text-on-navy sm:text-lg">
-                Every payment needs a longer gaze hold on the final step, so a
-                passing glance can&apos;t send money by mistake—even when you&apos;re
-                not in the room.
-              </p>
-              <div className="flex flex-col gap-2.5 self-stretch sm:flex-row sm:flex-wrap sm:gap-3 sm:self-auto">
-                <Link
-                  href="/#safety"
-                  className="flex min-h-[52px] items-center justify-center rounded-[14px] bg-sun px-6 text-base font-bold text-[#3b2a00] transition-colors hover:bg-[#fcd34d]"
-                >
-                  See how it works
-                </Link>
-                <Link
-                  href="#settings"
-                  className="flex min-h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-[#6b83b8] px-6 text-base font-bold text-white transition-colors hover:bg-navy-line"
-                >
-                  Safety settings
-                </Link>
-              </div>
-            </div>
-            <div className="flex w-full justify-center sm:w-auto">
-              <SafePayRing />
-            </div>
-          </div>
-        </section>
+        {/* Persona: Auntie Chen */}
+        <PersonaCard className="pt-8 md:pt-28" />
 
         {/* What you can set up */}
         <section id="settings" className="scroll-mt-24 px-4 pt-16 sm:px-6 md:pt-28">
@@ -216,14 +186,13 @@ export default function Caregivers() {
               title="Set it up the way they need"
               desc="A few settings make the biggest difference to comfort and confidence."
             />
-            <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
               {settings.map((s) => (
-                <div key={s.title} className="flex flex-col gap-3 rounded-[20px] border border-line bg-white p-5 sm:gap-4 sm:rounded-3xl sm:p-7">
-                  <div className="flex h-[120px] items-center justify-center rounded-[14px] bg-mist sm:h-[140px] sm:rounded-2xl">
+                <div key={s.title} className="flex flex-col gap-2.5 rounded-[20px] border border-line bg-white p-4 sm:gap-4 sm:rounded-3xl sm:p-7">
+                  <div className="flex h-[84px] items-center justify-center rounded-[14px] bg-mist sm:h-[140px] sm:rounded-2xl">
                     <svg
-                      width="56"
-                      height="56"
                       viewBox="0 0 24 24"
+                      className="h-10 w-10 sm:h-14 sm:w-14"
                       fill="none"
                       stroke="#1d4ed8"
                       strokeWidth="1.6"
@@ -234,8 +203,8 @@ export default function Caregivers() {
                       {s.icon}
                     </svg>
                   </div>
-                  <h3 className="text-xl font-bold">{s.title}</h3>
-                  <p className="text-base text-slate-600">{s.desc}</p>
+                  <h3 className="text-[17px] font-bold leading-snug sm:text-xl">{s.title}</h3>
+                  <p className="text-[15px] text-slate-600 sm:text-base">{s.desc}</p>
                 </div>
               ))}
             </div>

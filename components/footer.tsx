@@ -5,7 +5,7 @@ import Image from "next/image";
 // Listed column by column: three columns of two on wider screens,
 // a two-column grid on phones.
 const footerLinks = [
-  { label: "Safety", href: "#safety" },
+  { label: "Safety", href: "/#paynow" },
   { label: "Help centre", href: "#help" },
   { label: "For caregivers", href: "/caregivers" },
   { label: "For clinicians", href: "/caregivers#clinicians" },

@@ -6,8 +6,8 @@ import {
   CalibrationGrid,
   PayNowPhone,
   QuickChips,
-  SafePayRing,
 } from "@/components/home-mockups";
+import PersonaCard from "@/components/persona-card";
 import {
   HeroLead,
   HeroPayCard,
@@ -255,37 +255,8 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Safe Pay Hold */}
-        <section id="safety" className="scroll-mt-24 px-4 sm:px-6">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-7 rounded-3xl bg-navy px-6 py-8 text-white sm:gap-10 sm:rounded-[32px] sm:p-14">
-            <div className="flex min-w-0 flex-1 basis-[520px] flex-col items-start gap-4 sm:gap-5">
-              <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em] sm:text-[40px] sm:tracking-[-0.025em]">
-                Pay with confidence using Safe Pay Hold
-              </h2>
-              <p className="max-w-[520px] text-[17px] leading-relaxed text-on-navy sm:text-lg">
-                The final payment step needs a longer gaze hold, so a passing
-                glance never sends money by mistake.
-              </p>
-              <div className="flex flex-col gap-2.5 self-stretch sm:flex-row sm:flex-wrap sm:gap-3 sm:self-auto">
-                <Link
-                  href="/paynow"
-                  className="flex min-h-[52px] items-center justify-center rounded-[14px] bg-sun px-6 text-base font-bold text-[#3b2a00] transition-colors hover:bg-[#fcd34d]"
-                >
-                  Try PayNow
-                </Link>
-                <Link
-                  href="#how"
-                  className="flex min-h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-[#6b83b8] px-6 text-base font-bold text-white transition-colors hover:bg-navy-line"
-                >
-                  See how it works
-                </Link>
-              </div>
-            </div>
-            <div className="flex w-full justify-center sm:w-auto">
-              <SafePayRing />
-            </div>
-          </div>
-        </section>
+        {/* Persona: Auntie Chen */}
+        <PersonaCard className="lg:py-24" />
 
         {/* Everyday tasks */}
         <section id="how" className="scroll-mt-24 px-6 pt-20 md:pt-28">

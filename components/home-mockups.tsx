@@ -1,33 +1,9 @@
 // Static illustrations for the home page: product mockups that show how
 // gaze selection looks on real screens. Placeholder copy is in [brackets].
 
+import Image from "next/image";
+import type { ReactNode } from "react";
 import GazeRing from "@/components/gaze-ring";
-
-/* ---------- Safe Pay Hold countdown ring ---------- */
-export function SafePayRing() {
-  return (
-    <div className="flex flex-col items-center gap-3" aria-hidden="true">
-      <div className="relative flex h-[180px] w-[180px] items-center justify-center">
-        <svg width="180" height="180" viewBox="0 0 180 180" className="absolute inset-0">
-          <circle cx="90" cy="90" r="72" fill="none" stroke="#1e3a7a" strokeWidth="14" />
-          <circle
-            cx="90"
-            cy="90"
-            r="72"
-            fill="none"
-            stroke="#7ea6f5"
-            strokeWidth="14"
-            strokeLinecap="round"
-            strokeDasharray="330 453"
-            transform="rotate(-90 90 90)"
-          />
-        </svg>
-        <span className="font-mono text-4xl font-semibold">2.2s</span>
-      </div>
-      <span className="text-sm text-on-navy">Hold to confirm payment</span>
-    </div>
-  );
-}
 
 /* ---------- PayNow transfer phone ---------- */
 function GazeOption({ label, progress = 0 }: { label: string; progress?: number }) {
@@ -175,42 +151,109 @@ export function CalibrationGrid() {
   );
 }
 
+/* ---------- Demo phones (the "More than payments" slides) ---------- */
+// Both share one frame size so the pinned slides crossfade without a jump.
+// Content that runs past the frame is clipped, as on a real screen.
+function DemoFrame({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return (
+    <div aria-hidden="true" className="flex w-full justify-center rounded-[32px] bg-[#eaf0fb] px-6 py-10">
+      <div
+        className={`flex h-[600px] w-[300px] shrink-0 flex-col overflow-hidden rounded-[36px] border-[6px] border-navy ${className}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /* ---------- Forms phone ---------- */
-const formButton =
-  "min-h-11 rounded-xl border border-[#c9d6f2] bg-white px-4 text-sm font-bold text-slate-900";
+const formCard = "flex flex-col gap-2.5 rounded-xl border border-[#c9d6f2] bg-white p-4";
+
+function FormLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[15px] font-bold text-slate-900">
+      {children}
+      <span className="text-red-700"> *</span>
+    </p>
+  );
+}
+
+function SavedAnswer({ label, selected = false }: { label: string; selected?: boolean }) {
+  return (
+    <div
+      className={`flex min-h-12 items-center gap-3 rounded-xl px-3 text-sm font-bold ${
+        selected ? "border-2 border-brand bg-[#f3f7ff]" : "border border-[#c9d6f2] bg-white"
+      }`}
+    >
+      <span
+        className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 ${
+          selected ? "border-brand" : "border-slate-500"
+        }`}
+      >
+        {selected && <span className="h-2.5 w-2.5 rounded-full bg-brand" />}
+      </span>
+      {label}
+    </div>
+  );
+}
 
 export function FormPhone() {
   return (
-    <div className="flex w-full justify-center rounded-[32px] bg-[#eaf0fb] px-6 py-12">
-      <div className="flex w-[300px] flex-col gap-3 rounded-[36px] border-[6px] border-navy bg-white p-5">
-        <div className="text-center text-[13px] text-slate-600">Update details</div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-slate-600">Full name</span>
-          <div className="rounded-xl border border-[#c9d6f2] p-3 text-sm font-bold">[Your name]</div>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-slate-600">Address</span>
-          <div className="flex items-center justify-between rounded-xl border-2 border-brand bg-[#f3f7ff] px-3 py-2.5 text-sm font-bold">
-            <span>[Your address]</span>
-            <GazeRing progress={0.58} track="#c9d6f2" />
+    <DemoFrame className="bg-[#f4f7fe]">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3.5">
+        <div className="overflow-hidden rounded-xl border border-[#c9d6f2] bg-white">
+          <div className="h-2.5 bg-brand" />
+          <div className="flex flex-col gap-1.5 p-4">
+            <p className="text-[22px] font-extrabold tracking-[-0.01em]">Update details</p>
+            <p className="text-[13px] text-slate-600">[Form description goes here]</p>
+            <p className="text-xs font-bold text-red-700">* Required</p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={formButton}>[Saved address 1]</button>
-          <button type="button" className={formButton}>[Saved address 2]</button>
+
+        <div className={formCard}>
+          <FormLabel>Full name</FormLabel>
+          <div className="flex min-h-7 items-center border-b-2 border-slate-400 py-2 text-[15px] font-bold">
+            [Your name]
+          </div>
         </div>
-        <div className="flex gap-2">
-          <button type="button" className={`${formButton} min-h-12 px-5`}>Back</button>
-          <button
-            type="button"
-            className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-navy text-sm font-bold text-white"
-          >
-            <GazeRing progress={0.29} track="rgba(255,255,255,.3)" fill="#fff" className="h-[22px] w-[22px]" />
-            Hold to submit
-          </button>
+
+        <div className={`${formCard} border-2 border-brand bg-[#f3f7ff]`}>
+          <FormLabel>Address</FormLabel>
+          <div className="flex min-h-7 items-center justify-between border-b-2 border-brand py-2 text-[15px] font-bold">
+            [Your address]
+            <GazeRing size={28} radius={11} strokeWidth={3} progress={0.58} track="#c9d6f2" fill="#1d4ed8" />
+          </div>
+          <SavedAnswer label="[Saved address 1]" selected />
+          <SavedAnswer label="[Saved address 2]" />
+          <SavedAnswer label="Type a different address" />
+        </div>
+
+        <div className={formCard}>
+          <FormLabel>Mobile number</FormLabel>
+          <div className="flex min-h-7 items-center border-b-2 border-slate-400 py-2 text-[15px] font-bold text-slate-500">
+            [Your answer]
+          </div>
         </div>
       </div>
-    </div>
+
+      <div className="flex flex-col gap-2.5 border-t border-[#c9d6f2] bg-white px-3.5 pb-4 pt-3">
+        <div className="flex items-center gap-2.5 text-xs font-bold text-slate-600">
+          <div className="h-2 flex-1 overflow-hidden rounded bg-[#dbe6fa]">
+            <div className="h-2 w-2/3 bg-brand" />
+          </div>
+          Question 2 of 3
+        </div>
+        <div className="flex gap-2">
+          <span className="flex min-h-12 items-center rounded-xl border border-[#c9d6f2] bg-white px-5 text-sm font-bold text-slate-900">
+            Back
+          </span>
+          <span className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-navy text-sm font-bold text-white">
+            <GazeRing size={28} radius={11} strokeWidth={3} progress={0.29} track="rgba(255,255,255,.3)" fill="#fff" className="h-[22px] w-[22px]" />
+            Hold to submit
+          </span>
+        </div>
+      </div>
+    </DemoFrame>
   );
 }
 
@@ -224,21 +267,24 @@ const feedActions = [
 
 export function FeedPhone() {
   return (
-    <div className="flex w-full justify-center rounded-[32px] bg-[#eaf0fb] px-6 py-12">
-      <div className="flex w-[300px] flex-col gap-2 rounded-[36px] border-[6px] border-navy bg-white p-3">
+    <DemoFrame className="gap-2 bg-white p-3">
         <div className="flex min-h-8 items-center justify-center rounded-xl border border-dashed border-[#c9d6f2] text-xs font-bold text-slate-600">
           Look here for the previous post
         </div>
 
-        <div className="relative h-[400px] overflow-hidden rounded-[18px] bg-[#dbe6fa]">
+        <div className="relative min-h-0 flex-1 overflow-hidden rounded-[18px] bg-[#dbe6fa]">
+          <Image
+            src="/images/feed-post.webp"
+            alt=""
+            fill
+            sizes="276px"
+            className="object-cover"
+          />
           <div className="absolute left-2 top-2 flex items-center gap-2 rounded-full bg-white/90 py-1 pl-1 pr-3">
             <div className="flex h-7 w-7 items-center justify-center rounded-full bg-navy text-[10px] font-bold text-white">
               [N]
             </div>
             <span className="text-xs font-bold">[Account name]</span>
-          </div>
-          <div className="absolute inset-x-0 top-[140px] text-center text-sm font-bold text-slate-600">
-            [Video or photo]
           </div>
           <div className="absolute bottom-2.5 left-2 w-40 rounded-[14px] bg-white/90 px-2.5 py-2 text-xs leading-snug">
             <b>[Account name]</b>
@@ -259,9 +305,7 @@ export function FeedPhone() {
                       className="absolute inset-0"
                     />
                   )}
-                  <button
-                    type="button"
-                    aria-label={a.label}
+                  <span
                     className={`flex h-[46px] w-[46px] items-center justify-center rounded-full bg-white ${
                       a.progress > 0 ? "border-2 border-brand" : "border border-[#c9d6f2]"
                     }`}
@@ -269,7 +313,7 @@ export function FeedPhone() {
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0b1f4d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d={a.d} />
                     </svg>
-                  </button>
+                  </span>
                 </div>
                 <span className="rounded-lg bg-white/90 px-1.5 text-[11px] font-bold text-slate-900">
                   {a.label}
@@ -283,7 +327,6 @@ export function FeedPhone() {
           <GazeRing progress={0.58} track="#c9d6f2" className="h-6 w-6" />
           Look here for the next post
         </div>
-      </div>
-    </div>
+    </DemoFrame>
   );
 }

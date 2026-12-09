@@ -10,14 +10,57 @@
  * Screens:
  *   settings -> main settings
  *   safety   -> "Safety and help" sub-screen
+ *
+ * Working (via @gazectl/web, lib/eye-control.ts): Eye control on/off, Hold time (applied
+ * on Save) and Recalibrate. Everything else is UI only for now:
+ * see docs/gaze/ICATCH_SETTINGS.md.
  */
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Notch from "../app/emulator/notch";
+import {
+  getHoldSeconds,
+  recalibrateEyeControl,
+  setHoldSeconds,
+  turnOffEyeControl,
+  turnOnEyeControl,
+  useEyeControlState,
+  type EyeControlState,
+} from "@/lib/eye-control";
 
 type HoldTime = "short" | "normal" | "long";
 type ButtonSize = "normal" | "large";
+
+const HOLD_OPTIONS = [
+  { id: "short", label: "Short", seconds: 1.0 },
+  { id: "normal", label: "Normal", seconds: 1.5 },
+  { id: "long", label: "Long", seconds: 2.2 },
+] as const;
+
+/** The option closest to the saved hold time (the gaze menu's Slower/Faster can save others). */
+function savedHoldTime(): HoldTime {
+  const s = getHoldSeconds();
+  return HOLD_OPTIONS.reduce((best, o) => (Math.abs(o.seconds - s) < Math.abs(best.seconds - s) ? o : best)).id;
+}
+
+const EYE_STATUS: Record<EyeControlState["state"], string> = {
+  off: "Off",
+  starting: "Starting… allow the camera",
+  calibrating: "Calibrating: look at each dot",
+  on: "On",
+  paused: "Paused",
+  error: "Could not start",
+};
+
+function calibrationLabel(eye: EyeControlState): string {
+  if (eye.source === "desktop") return "Done in the gazectl desktop app";
+  const px = eye.calibrationPx;
+  if (px === null) return "Not calibrated yet";
+  if (px <= 150) return "Good";
+  if (px <= 300) return "Usable";
+  return "Poor: recalibrate";
+}
 
 /* Hover/focus dwell: fills over holdMs, then fires onComplete. */
 function useHold(onComplete: () => void, holdMs = 1500) {
@@ -307,13 +350,20 @@ function IfStopsOption({
 export default function SettingsApp({ onExit }: { onExit: () => void }) {
   const [screen, setScreen] = useState<"settings" | "safety">("settings");
 
-  // settings state
-  const [hold, setHold] = useState<HoldTime>("normal");
+  // Eye control: live gazectl state (the switch acts at once, like a phone's settings).
+  const eye = useEyeControlState();
+
+  // settings state (hold time is applied to eye control on Save)
+  const [hold, setHold] = useState<HoldTime>(savedHoldTime);
   const [size, setSize] = useState<ButtonSize>("normal");
   const [readAloud, setReadAloud] = useState(false);
   const [speechToText, setSpeechToText] = useState(false);
   const [selectionSound, setSelectionSound] = useState(true);
-  const [eyeTracking, setEyeTracking] = useState(true);
+
+  const save = () => {
+    setHoldSeconds(HOLD_OPTIONS.find((o) => o.id === hold)!.seconds);
+    onExit();
+  };
 
   // safety state
   const [extraConfirm, setExtraConfirm] = useState(true);
@@ -375,25 +425,56 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
           <h1 className="text-3xl font-extrabold">Settings</h1>
         </div>
 
-        {/* Eye tracking + Calibration */}
+        {/* Eye control (@gazectl/web) + Calibration */}
         <div className="rounded-2xl border border-[#C9D3EA] bg-white">
-          <div className="flex items-center justify-between gap-3 border-b border-[#EAF0FF] p-4">
-            <div>
-              <p className="text-base font-bold">Eye tracking</p>
-              <p className="text-sm text-[#4B5563]">{eyeTracking ? "On" : "Off"}</p>
+          <div className="border-b border-[#EAF0FF] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-base font-bold">Eye control</p>
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className={`text-sm ${eye.state === "error" ? "text-red-700" : "text-[#4B5563]"}`}
+                >
+                  {EYE_STATUS[eye.state]}
+                  {eye.enabled && eye.source === "desktop" ? " (desktop app)" : ""}
+                </p>
+              </div>
+              {eye.enabled ? (
+                // On: dwell (or click) turns it off.
+                <HoldToggleButton label="Turn off" onActivate={turnOffEyeControl} />
+              ) : (
+                // Off: a real click only, so a resting mouse never starts the camera.
+                <button
+                  type="button"
+                  disabled={eye.state === "starting"}
+                  onClick={() => void turnOnEyeControl()}
+                  className="flex-none rounded-xl bg-[#1F4FD8] px-6 py-3 text-sm font-bold text-white hover:bg-[#1F4FD8]/90 disabled:opacity-60"
+                >
+                  {eye.state === "starting" ? "Starting…" : "Turn on"}
+                </button>
+              )}
             </div>
-            <HoldToggleButton
-              label={eyeTracking ? "Pause" : "Resume"}
-              onActivate={() => setEyeTracking((v) => !v)}
-            />
+            {eye.state === "error" && eye.error && <p className="mt-2 text-sm text-red-700">{eye.error}</p>}
+            <p className="mt-2 text-xs text-[#4B5563]">
+              Uses your camera. Video stays on this device. To stop: this button, the Pause tile, or press Esc three
+              times.
+            </p>
           </div>
 
           <div className="flex items-center justify-between gap-3 p-4">
             <div>
               <p className="text-base font-bold">Calibration</p>
-              <p className="text-sm text-[#4B5563]">Good</p>
+              <p className="text-sm text-[#4B5563]">
+                {eye.enabled ? calibrationLabel(eye) : "Turn on eye control first"}
+              </p>
             </div>
-            <button type="button" className="rounded-xl border border-[#C9D3EA] px-5 py-3 text-sm font-bold hover:bg-[#EAF0FF]">
+            <button
+              type="button"
+              disabled={eye.state !== "on" && eye.state !== "paused"}
+              onClick={recalibrateEyeControl}
+              className="flex-none rounded-xl border border-[#C9D3EA] px-5 py-3 text-sm font-bold hover:bg-[#EAF0FF] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+            >
               Recalibrate
             </button>
           </div>
@@ -405,17 +486,11 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
           <div className="rounded-2xl border border-[#C9D3EA] bg-white p-4">
             <p className="text-base font-bold">Hold time</p>
             <div className="mt-2 grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: "short", label: "Short", sub: "1.0s" },
-                  { id: "normal", label: "Normal", sub: "1.5s" },
-                  { id: "long", label: "Long", sub: "2.2s" },
-                ] as const
-              ).map((o) => (
+              {HOLD_OPTIONS.map((o) => (
                 <HoldTimeOption
                   key={o.id}
                   label={o.label}
-                  sub={o.sub}
+                  sub={`${o.seconds.toFixed(1)}s`}
                   selected={hold === o.id}
                   onSelect={() => setHold(o.id)}
                 />
@@ -459,7 +534,7 @@ export default function SettingsApp({ onExit }: { onExit: () => void }) {
 
       {/* Bottom actions */}
       <div className="flex-none space-y-3 border-t border-[#C9D3EA] p-4">
-        <HoldButton label="Save" variant="dark" onActivate={onExit} />
+        <HoldButton label="Save" variant="dark" onActivate={save} />
         <HoldButton label="Back" variant="light" onActivate={onExit} />
       </div>
     </div>

@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 
 const navLinks = [
   { label: "Demos", href: "/#paynow" },
-  { label: "Case studies", href: "/#stats" },
+  { label: "Case studies", href: "/case-study" },
 ];
 
 const audiences = [

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import Notch from "../emulator/notch";
 import Link from "next/link";
 import GazeRing from "../../components/gaze-ring";
-import { GazeCtlToggle } from "@gazectl/web/react";
 
 type HoldTime = "short" | "normal" | "long";
 type ButtonSize = "normal" | "large";
@@ -26,6 +25,7 @@ function SettingsApp({ onExit }: { onExit: () => void }) {
   const [readAloud, setReadAloud] = useState(false);
   const [speechToText, setSpeechToText] = useState(false);
   const [selectionSound, setSelectionSound] = useState(true);
+  const [eyeControl, setEyeControl] = useState(false);
 
   return (
     <div className="flex h-full w-full flex-col bg-[#F4F7FF] text-[#0B1F4B]">
@@ -40,12 +40,10 @@ function SettingsApp({ onExit }: { onExit: () => void }) {
 
         {/* Eye tracking + Calibration */}
         <div className="overflow-hidden rounded-2xl border border-[#C9D3EA] bg-white">
-          {/* The real switch (gazectl/web): camera eye control for this site, like Windows
-              Settings > Eye control. Video stays in the browser; Esc x3 or the Pause tile turn it off. */}
-          <div className="border-b border-[#EAF0FF] p-4">
-            <GazeCtlToggle restore />
-          </div>
-          <div className="flex items-center justify-between gap-3 p-4">
+          {/* Demo only: this page is a placeholder. The working Eye control switch is in the
+              iCatch app on /emulator (components/settings.tsx, lib/eye-control.ts). */}
+          <ToggleRow icon={<EyeIcon />} label="Eye control" on={eyeControl} onToggle={() => setEyeControl((v) => !v)} />
+          <div className="flex items-center justify-between gap-3 border-t border-[#EAF0FF] p-4">
             <div>
               <p className="text-base font-bold">Calibration</p>
               <p className="text-sm text-[#4B5563]">Good</p>
@@ -201,6 +199,14 @@ function ToggleRow({
 }
 
 /* ---- icons ---- */
+function EyeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path d="M2 12c1.5-3.5 5.3-7 10-7s8.5 3.5 10 7c-1.5 3.5-5.3 7-10 7S3.5 15.5 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
 function SpeakerIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8}>
