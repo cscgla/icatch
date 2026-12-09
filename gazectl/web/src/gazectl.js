@@ -7,7 +7,8 @@
 //
 // Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
 // local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
-import { t, t as tr, setLang } from "./i18n.js";
+import { t, t as tr, setLang, getLang } from "./i18n.js";
+import { report } from "./metrics.js";
 
 // Users who asked their system for less motion get instant scrolls instead of smooth ones.
 const smooth = () => (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -15,6 +16,7 @@ import { Predictor, KEY_GROUPS, ReadingScroller, crowded } from "./parity.js";
 import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median } from "./core.js";
 
 const CANCELLED = new Error("cancelled");
+export const VERSION = "0.7.0";
 const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source", LEARN = "gazectl.learned";
 // The eye model runs at most 10 times a second: the desktop measured no accuracy loss
 // against every frame, and it keeps a laptop's fan quiet.
@@ -42,6 +44,7 @@ const DEFAULTS = {
   speak: false,                 // say what was selected (speechSynthesis)
   worker: true,                 // run the tracker in a Web Worker (falls back to this thread)
   workerPath: "/gazectl/gazectl-worker.js",
+  metricsUrl: null,             // opt-in anonymous accuracy numbers (src/metrics.js); also needs the user's consent
   lang: null,                   // "en" | "zh" | "ms" | "ta"; default: the page's <html lang>, else the browser's
 };
 
@@ -78,7 +81,9 @@ export function collectTargets(root = document) {
     const top = document.elementFromPoint(cx, cy);
     if (top && top !== el && !el.contains(top) && !top.contains(el) && !top.closest("[data-gazectl-ui]")) continue;   // hidden under a modal
     const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-    const riskyLabel = RISKY.test(label) && label.split(/\s+/).length <= 4;
+    // data-gaze-risky marks an action the word list misses (e.g. "Transfer"); ="false" opts out
+    const mark = el.getAttribute("data-gaze-risky");
+    const riskyLabel = mark != null ? mark !== "false" : RISKY.test(label) && label.split(/\s+/).length <= 4;
     // with confirmRisky the Confirm tile is the guard, so the look itself is a normal one
     out.push({ id: el, el, x: r.left, y: r.top, w: r.width, h: r.height, label, riskyLabel, risky: riskyLabel && !GazeCtl.opts.confirmRisky });
     if (out.length >= 400) break;
@@ -649,6 +654,9 @@ class GazeCtlImpl extends Emitter {
       this.head.setCalibration(Object.values(per).flatMap((a) => a.slice(-8)).map((s) => ({ h: s.f.hid, raw: this.cal.predict(s.f), t: { x: s.x, y: s.y } })));
       this._saveLearned();
       this._set("on", { accuracyPx: Math.round(this.cal.cvPx) });
+      report(this.opts.metricsUrl, { sdk: VERSION, source: this.source, model: this.cal.model, eyeModel: samples.some((s) => s.f.hid),
+        accuracyPx: this.cal.cvPx, screenW: innerWidth, screenH: innerHeight, dwellS: this.dwell?.dwellS,
+        learnedClicks: this.head?.picks?.length ?? 0, lang: getLang() });
     } catch (e) {
       this._set("error", { error: e.message });
     }

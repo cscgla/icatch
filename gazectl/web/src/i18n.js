@@ -22,6 +22,7 @@ const T = {
   "“Which one?” for links close together": ["链接靠得太近时询问“哪一个？”", "“Yang mana?” untuk pautan yang rapat", "அருகருகே உள்ள இணைப்புகளுக்கு “எது?”"],
   "Gaze keyboard for text fields": ["文本框使用眼控键盘", "Papan kekunci mata untuk medan teks", "உரைப் புலங்களுக்குக் கண் விசைப்பலகை"],
   "Reading mode (scroll while reading)": ["阅读模式（阅读时自动滚动）", "Mod membaca (tatal semasa membaca)", "வாசிப்பு முறை (படிக்கும்போது உருட்டும்)"],
+  "Share anonymous accuracy numbers (no video, no face data)": ["分享匿名准确度数据（不含视频和面部数据）", "Kongsi angka ketepatan tanpa nama (tiada video, tiada data muka)", "பெயரில்லா துல்லிய எண்களைப் பகிர் (காணொளி இல்லை, முகத் தரவு இல்லை)"],
   "Speak what is selected": ["朗读所选内容", "Sebut apa yang dipilih", "தேர்ந்தெடுத்ததைப் பேசு"],
   "Pause eye control": ["暂停眼控", "Jeda kawalan mata", "கண் கட்டுப்பாட்டை இடைநிறுத்து"],
   "Resume eye control": ["继续眼控", "Sambung kawalan mata", "கண் கட்டுப்பாட்டை மீண்டும் தொடங்கு"],

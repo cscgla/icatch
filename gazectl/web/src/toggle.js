@@ -19,7 +19,7 @@ const FLAGS = [
   ["confirmRisky", "Ask before Pay, Send, Delete…"], ["picker", "“Which one?” for links close together"],
   ["keyboard", "Gaze keyboard for text fields"], ["reading", "Reading mode (scroll while reading)"], ["speak", "Speak what is selected"],
 ];
-const FLAG_DEFAULT = { confirmRisky: true, picker: true, keyboard: true, reading: false, speak: false };
+const FLAG_DEFAULT = { confirmRisky: true, picker: true, keyboard: true, reading: false, speak: false, metrics: false };
 function flag(k) { try { const v = localStorage.getItem("gazectl.opt." + k); return v == null ? FLAG_DEFAULT[k] : v === "1"; } catch { return FLAG_DEFAULT[k]; } }
 
 // Server-side rendering (Next.js) evaluates this module where HTMLElement does not
@@ -72,6 +72,7 @@ export class GazeCtlToggle extends Base {
         <p><label for="dw" style="font-weight:400;font-size:1em">${t("Dwell time:")}</label>
         <select id="dw"><option>0.8</option><option selected>1.0</option><option>1.3</option><option>1.6</option><option>2.0</option></select> ${t("seconds")}</p>
         ${FLAGS.map(([k, label]) => `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="${k}"> ${t(label)}</label></p>`).join("")}
+        ${GazeCtl.opts.metricsUrl ? `<p><label style="font-weight:400;font-size:1em"><input type="checkbox" data-flag="metrics"> ${t("Share anonymous accuracy numbers (no video, no face data)")}</label></p>` : ""}
       </details>`;
     const $ = (id) => root.getElementById(id);
     this.sw = $("sw"); this.st = $("st"); this.acts = $("acts");
