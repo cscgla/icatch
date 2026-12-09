@@ -5,6 +5,7 @@
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const out = resolve(process.argv[2] || "public/gazectl");
 const req = createRequire(import.meta.url);
@@ -19,4 +20,12 @@ if (!existsSync(model)) {
   if (!r.ok) throw new Error(`model download failed: ${r.status}`);
   writeFileSync(model, Buffer.from(await r.arrayBuffer()));
 }
+// The eye model (WebEyeTrack's BlazeGaze, MIT) and onnxruntime-web's WebAssembly runtime:
+// the one build (jsep: WebGPU + WebAssembly) the onnxruntime-web bundle loads.
+const here = dirname(fileURLToPath(import.meta.url));
+for (const f of ["blazegaze.onnx", "BLAZEGAZE_LICENSE.txt"]) cpSync(join(here, "..", "assets", f), join(out, f));
+const ort = join(dirname(req.resolve("onnxruntime-web")), "");
+mkdirSync(join(out, "ort"), { recursive: true });
+for (const f of ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"])
+  cpSync(join(ort, f), join(out, "ort", f));
 console.log("gazectl assets in", out);

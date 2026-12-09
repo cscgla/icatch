@@ -11,3 +11,5 @@ document.querySelectorAll("[data-say]").forEach((b) => (b.onclick = () => (log.t
 document.getElementById("msg").onsubmit = (e) => { e.preventDefault(); log.textContent = "Message sent (demo)"; };
 GazeCtl.on("state", (s) => { document.body.dataset.gazectl = s.state; });
 window.GazeCtl = GazeCtl;   // for the Playwright test
+import { BlazeGaze } from "../src/blazegaze.js";
+window.__gazectlBlaze = BlazeGaze;   // eye-model test

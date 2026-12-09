@@ -177,3 +177,18 @@ test("settings switch lists the controls", async ({ page }) => {
   await t.getByText("Controls: what your eyes can do").click();
   await expect(t.getByRole("row", { name: /Look at ▼ or ▲/ })).toBeVisible();
 });
+
+test("eye model loads from the self-hosted assets and runs in the browser", async ({ page }) => {
+  await page.goto("/");
+  const r = await page.evaluate(async () => {
+    const BlazeGaze = window.__gazectlBlaze;
+    const g = await BlazeGaze.create("/gazectl");
+    const W = 640, H = 480, img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(128) };
+    const lm = Array.from({ length: 478 }, () => ({ x: 320, y: 240 }));
+    Object.assign(lm, { 4: { x: 320, y: 260 }, 103: { x: 260, y: 180 }, 150: { x: 270, y: 330 }, 379: { x: 370, y: 330 }, 332: { x: 380, y: 180 }, 151: { x: 320, y: 190 }, 195: { x: 320, y: 250 } });
+    const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -50, 1];
+    const o = await g.run(img, lm, m);
+    return o && [o.out.length, o.hid.length];
+  });
+  expect(r).toEqual([2, 16]);
+});

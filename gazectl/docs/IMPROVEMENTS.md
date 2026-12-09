@@ -42,3 +42,25 @@ New measuring tools from this round: `tools/scroll_sim.py`, `tools/reading_sim.p
 | Direct one-step warp | saves 4.4 ms but shifts output 0.004 | dropped |
 | ABI split + R8 release + compressed eye model | arm64 APK 172.8 -> 39.9 MB | kept |
 | Android smart dwell cancel + scroll strip (auto-repeat) | ported from desktop #1 / #10, gazecore tests | kept |
+
+## Round 4: web accuracy (MPIIFaceGaze, offline)
+
+Bench: `web/tools/mpii_eval.mjs` runs the web SDK's own code on all 15 people, with the same
+protocol as `desktop/tools/dataset_eval.py`: calibrate once on 9 dots, then test on other days.
+The data comes from `desktop/tools/export_web_eval.py` and stays outside the repo.
+Medians are after moving (other days); in brackets, p13 and p14 only, the two people
+the eye model never saw in training.
+
+| change | before | after | kept? |
+|---|---|---|---|
+| upper-eyelid feature (axis → axis+lu) | 4.81° 197 px (4.87°) | 4.31° 177 px (4.46°) | kept |
+| head-ray model without eye model (axis+lu → geo+lu) | 4.31° | 4.42° | dropped |
+| BlazeGaze in browser (geo+cnn+lu) | 4.31° 177 px (4.46°) | 2.82° 116 px (3.17°) | kept |
+| browser port vs desktop output, 40 p14 frames | – | correlation 1.0000 / 0.9999, mean diff 0.003 | ok |
+| click-learning only (20 clicks) | 2.82° 116 px (3.17°) | 2.78° 115 px (3.27°) | only with the head |
+| click-learning + personal eye head | 2.82° 116 px (3.17°) | 2.73° 111 px (2.97°) | kept |
+| one-dot re-aim (offset from the first frames of a session) | 2.82° | 2.94° | dropped |
+| one-euro smoothing per user | MPIIFaceGaze is single photos, with no time series | not measurable | not added |
+
+Desktop: it already runs geo+cnn+lu, click-learning and the personal head (3.0°, 124 px
+after moving). The re-aim was a loss on the web, so it was not tried there.

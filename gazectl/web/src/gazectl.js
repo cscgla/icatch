@@ -7,10 +7,13 @@
 //
 // Or with no camera work in the page: source "desktop" uses the gazectl desktop app's
 // local gaze stream (ws://127.0.0.1:8766/gaze), already calibrated there.
-import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport } from "./core.js";
+import { features, Calibration, grid, Median, Fixation, snap, Dwell, RISKY, screenToViewport, OnlineCorrection, PersonalHead, median } from "./core.js";
 
 const CANCELLED = new Error("cancelled");
-const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source";
+const PREF = "gazectl.enabled", CAL = "gazectl.calibration", SRC = "gazectl.source", LEARN = "gazectl.learned";
+// The eye model runs at most 10 times a second: the desktop measured no accuracy loss
+// against every frame, and it keeps a laptop's fan quiet.
+const EYE_HZ = 10;
 const SELECTOR = [
   "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "summary",
   "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]", "[role=option]", "[role=checkbox]",
@@ -21,6 +24,8 @@ const DEFAULTS = {
   dwell: 1.0,                   // seconds
   wasmPath: "/gazectl/wasm",    // self-hosted @mediapipe/tasks-vision wasm folder
   modelPath: "/gazectl/face_landmarker.task",
+  eyeModel: true,               // BlazeGaze eye model (assets/blazegaze.onnx + ort/ from copy-assets)
+  eyeModelPath: "/gazectl",
   streamUrl: "ws://127.0.0.1:8766/gaze",
   dots: 12,
   scrollStrip: true,            // the ▲ ▼ tiles at the right edge
@@ -186,8 +191,22 @@ class GazeCtlImpl extends Emitter {
     });
     if (gen !== this._gen) { lm.close(); throw CANCELLED; }
     this.lm = lm;
+    // The eye model is optional: without it (old browser, assets missing) the landmark
+    // features still work, only less accurately (docs/IMPROVEMENTS.md, web round).
+    this.eye = null; this.eyeOut = null;
+    if (this.opts.eyeModel) {
+      try {
+        const { BlazeGaze } = await import("./blazegaze.js");
+        this.eye = await BlazeGaze.create(this.opts.eyeModelPath);
+        this.eyeCanvas = new OffscreenCanvas(v.videoWidth || 640, v.videoHeight || 480);
+      } catch (e) { console.warn("gazectl: eye model off:", e.message); }
+      if (gen !== this._gen) throw CANCELLED;
+    }
     this.med = new Median(5); this.fix = new Fixation(60); this.dwell = new Dwell(this.opts.dwell);
     this.cal = Calibration.fromJSON(JSON.parse(localStorage.getItem(CAL) || "null"));
+    // a calibration that used the eye model can't run without it: calibrate again
+    if (this.cal?.model.includes("cnn") && !this.eye) this.cal = null;
+    this._loadLearned();
     let lastT = -1;
     const loop = () => {
       if (!this.lm) return;
@@ -206,14 +225,62 @@ class GazeCtlImpl extends Emitter {
     const lms = r.faceLandmarks?.[0];
     if (!lms) { this.lastFeat = null; if (this.state === "on") this.emit("gaze", null); this._gaze(null, t, false); return; }
     const W = this.video.videoWidth, H = this.video.videoHeight;
-    const f = features(lms.map((p) => ({ x: p.x * W, y: p.y * H })), r.facialTransformationMatrixes?.[0]?.data);
+    const px = lms.map((p) => ({ x: p.x * W, y: p.y * H })), mat = r.facialTransformationMatrixes?.[0]?.data;
+    const f = features(px, mat);
+    this._eyeModel(px, mat, t);
+    const fresh = this.eyeOut && t - this.eyeOut.t < 0.35;
+    f.cnn = fresh ? this.eyeOut.out : [NaN, NaN]; f.hid = fresh ? this.eyeOut.hid : null;
     this.lastFeat = f;
     if (this.state === "calibrating" || !this.cal) return;
     if (this.cal.earOpen && f.ear < this.cal.earOpen * 0.65) return;   // blink: hold the cursor
-    const p = this.cal.predict(f);
+    const raw = this.cal.predict(f);
+    if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return;   // eye model not ready yet
+    if (this.oc.tick(t)) { this.head.refit(this.oc); this._saveLearned(); }
+    // learned from this user's clicks (OnlineCorrection, PersonalHead in core.js)
+    const q = this.oc.apply(raw.x, raw.y), d = this.head.apply(f.hid), p = { x: q.x + d.x, y: q.y + d.y };
+    this.raws.push({ t, raw, hid: f.hid }); while (this.raws.length && t - this.raws[0].t > 3) this.raws.shift();
     const m = this.med.push(p.x, p.y);
     const c = this.fix.update(m.x, m.y, t);
     this._gaze(c, t, this.fix.fixating);
+  }
+
+  /** Run the eye model on the current frame, at most EYE_HZ, never two at once (the
+   *  landmark loop must not wait for it: the cursor uses the latest finished result). */
+  _eyeModel(px, mat, t) {
+    if (!this.eye || this.eyeBusy || (this.eyeT && t - this.eyeT < 1 / EYE_HZ) || !mat) return;
+    this.eyeBusy = true; this.eyeT = t;
+    const c = this.eyeCanvas, x = c.getContext("2d", { willReadFrequently: true });
+    if (c.width !== this.video.videoWidth) { c.width = this.video.videoWidth; c.height = this.video.videoHeight; }
+    x.drawImage(this.video, 0, 0);
+    const img = x.getImageData(0, 0, c.width, c.height);
+    this.eye.run(img, px, Array.from(mat)).then((o) => { if (o) this.eyeOut = { ...o, t }; })
+      .catch(() => {}).finally(() => { this.eyeBusy = false; });
+  }
+
+  // Click-learning state: kept per calibration (a new calibration starts it fresh, as
+  // its raw outputs mean something else).
+  _loadLearned() {
+    this.oc = new OnlineCorrection(innerWidth, innerHeight); this.head = new PersonalHead(); this.raws = [];
+    try {
+      const d = JSON.parse(localStorage.getItem(LEARN) || "null");
+      if (d && this.cal && d.key === JSON.stringify(this.cal.mx.w)) {
+        this.oc.pairs = d.pairs || []; this.oc.refit();
+        this.head.setCalibration(d.cal || []); (d.picks || []).forEach((r) => this.head.addPick(r)); this.head.refit(this.oc);
+      }
+    } catch {}
+  }
+  _saveLearned() {
+    try { localStorage.setItem(LEARN, JSON.stringify({ key: JSON.stringify(this.cal.mx.w), pairs: this.oc.pairs, cal: this.head.cal, picks: this.head.picks })); } catch {}
+  }
+  /** A dwell click on a page element: the user was looking at its centre. */
+  _learn(t, tgt) {
+    if (!this.oc || this.source !== "camera") return;
+    const since = this.raws.filter((r) => t - r.t <= this.dwell.dwellS);
+    const target = { x: tgt.x + tgt.w / 2, y: tgt.y + tgt.h / 2 };
+    if (!this.oc.add(since.map((r) => r.raw), target, { w: tgt.w, h: tgt.h }, t)) return;
+    const hs = since.map((r) => r.hid).filter(Boolean);
+    if (hs.length) this.head.addPick({ h: hs[0].map((_, j) => median(hs.map((h) => h[j]))),
+      raw: { x: median(since.map((r) => r.raw.x)), y: median(since.map((r) => r.raw.y)) }, t: target });
   }
 
   // ---------------------------------------------------------- selection
@@ -263,6 +330,7 @@ class GazeCtlImpl extends Emitter {
     if (t.id === "gz:openmenu") return this.openMenu();
     if (String(t.id).startsWith("gz:menu:")) return this._menuPick(+t.id.slice(8));
     const el = t.el;
+    this._learn(performance.now() / 1000, t);
     this.emit("select", { element: el, label: t.label });
     el.focus?.({ preventScroll: true });
     const editable = el.matches("input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true], select");
@@ -274,7 +342,7 @@ class GazeCtlImpl extends Emitter {
   menuItems() {
     const se = document.scrollingElement;
     return [
-      ["Back", () => history.back()],
+      ["Back", () => { this.oc?.cancel(); history.back(); }],   // a click undone is not learned
       ["Forward", () => history.forward()],
       ["Top of page", () => se.scrollTo({ top: 0, behavior: "smooth" })],
       ["End of page", () => se.scrollTo({ top: se.scrollHeight, behavior: "smooth" })],
@@ -377,6 +445,11 @@ class GazeCtlImpl extends Emitter {
     try {
       this.cal = Calibration.fit(samples);
       localStorage.setItem(CAL, JSON.stringify(this.cal));
+      // the personal head starts from 8 frames per dot, as measured (desktop personal.py)
+      const per = {}; for (const s of samples) if (s.f.hid) (per[s.x + "," + s.y] ||= []).push(s);
+      this._loadLearned();
+      this.head.setCalibration(Object.values(per).flatMap((a) => a.slice(-8)).map((s) => ({ h: s.f.hid, raw: this.cal.predict(s.f), t: { x: s.x, y: s.y } })));
+      this._saveLearned();
       this._set("on", { accuracyPx: Math.round(this.cal.cvPx) });
     } catch (e) {
       this._set("error", { error: e.message });

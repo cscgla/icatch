@@ -6,6 +6,8 @@ export interface GazeOptions {
   /** Seconds of looking that selects (risky buttons such as Pay/Delete take twice as long). */
   dwell?: number;
   wasmPath?: string; modelPath?: string; streamUrl?: string; dots?: number;
+  /** BlazeGaze eye model in the browser (default true; falls back to landmarks only). */
+  eyeModel?: boolean; eyeModelPath?: string;
   /** Show the ▲ ▼ scroll tiles at the right edge (default true). */
   scrollStrip?: boolean;
 }
